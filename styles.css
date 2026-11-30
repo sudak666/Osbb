@@ -373,7 +373,7 @@
 
 /* «Головна»: стан будинку на сьогодні. Outlined MD3-картки, ширина як у модулів (1280px). */
 .home-wrap { max-width: 1280px; margin: 0 auto; padding: calc(24px + env(safe-area-inset-top)) 24px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; }
-.home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.home-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .home-head h1 { margin: 2px 0 0; font-size: var(--app-font-display); font-weight: 700; letter-spacing: -.01em; color: var(--md-sys-color-on-surface, #1c1b1f); }
 .home-date { margin: 0; color: var(--md-sys-color-primary, #1f7a3d); font-size: var(--app-font-sm); font-weight: 500; letter-spacing: .02em; }
 .home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
@@ -430,7 +430,10 @@
     .home-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .home-card { padding: 14px; }
 }
-.home-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
+.home-head-actions { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: flex-end; gap: 4px 8px; }
+.home-refresh { display: grid; justify-items: center; }
+.home-refresh-status { display: grid; gap: 2px; padding: 0 4px; text-align: center; color: var(--md-sys-color-on-surface-variant); font-size: var(--app-font-xs); }
+.home-refresh-status time { font-variant-numeric: tabular-nums; }
 .home-quick-trigger { position: relative; width: var(--app-control-height); padding: 0; justify-content: center; }
 .shell-quick-nav {
     width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; box-sizing: border-box;

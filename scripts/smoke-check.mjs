@@ -3544,7 +3544,7 @@ ${sharedSelectText}`;
     'adjacentDays.trailing.map(renderAdjacentDay)',
     'class="att-calendar-day is-adjacent-month" aria-disabled="true"',
     "'att-body', 'att-calendar', 'att-mobile-list'",
-    'const isToday = d === todayDay && currentMonth === todayMonth && currentYear === todayYear;',
+    'const isToday = isCurrentMonth && d === today.getDate();',
     "${isToday ? 'is-today' : ''}",
     'aria-current="date"',
     'class="att-stat-value">${totals[role].days}',

@@ -392,21 +392,37 @@
         initCalendar();
     }
 
-    function goToday(date = new Date()) {
+    function goToday(date = new Date(), afterSectionLoaded) {
         yearSelect.value  = date.getFullYear();
         monthSelect.value = date.getMonth();
         refreshEnhancedSelect(yearSelect);
         refreshEnhancedSelect(monthSelect);
-        return initCalendar();
+        return initCalendar(afterSectionLoaded);
     }
 
-    async function openGarbageToday() {
+    const TODAY_SECTIONS = ['garbage', 'tabel'];
+    function openJournalToday(tab) {
         const date = new Date();
-        await goToday(date);
-        if (currentTab !== 'garbage' || !isTabAllowedForSession('garbage')) return;
-        if (currentYear !== date.getFullYear() || currentMonth !== date.getMonth()) return;
-        if (IS_EMBEDDED_SHELL && !window.frameElement?.classList.contains('active')) return;
-        gOpenDayDetail(String(date.getDate()).padStart(2, '0'));
+        return goToday(date, () => {
+            if (currentTab !== tab || !isTabAllowedForSession(tab)) return;
+            if (!isCalendarMonth(currentYear, currentMonth, date)) return;
+            if (IS_EMBEDDED_SHELL && !window.frameElement?.getClientRects().length) return;
+            const day = date.getDate();
+            if (tab === 'garbage') gOpenDayDetail(String(day).padStart(2, '0'));
+            else focusAttendanceDay(day);
+        });
+    }
+
+    function focusAttendanceDay(day) {
+        const card = [...document.querySelectorAll(`#section-tabel [data-att-day-card="${day}"]`)]
+            .find(element => element.getClientRects().length > 0);
+        if (!card) return;
+        const field = [...card.querySelectorAll('[data-att-field="checkIn"], [data-att-field="checkOut"]')]
+            .find(input => !input.value && !input.disabled && !input.readOnly && input.getClientRects().length > 0);
+        if (!field) card.tabIndex = -1;
+        const target = field ?? card;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'center', inline: 'nearest' });
     }
 
     function updateTodayBtn() {
@@ -566,6 +582,8 @@
         const mobileList = document.getElementById('att-mobile-list');
         if (!body || !calendar || !mobileList) return;
         const editable = true;
+        const today = new Date();
+        const isCurrentMonth = isCalendarMonth(currentYear, currentMonth, today);
         const visibleRoles = attVisibleRoles();
         const viewNote = document.getElementById('att-view-note');
         if (viewNote) {
@@ -593,7 +611,7 @@
         for (let d = 1; d <= daysInMonth; d++) {
             const dateObj = new Date(currentYear, currentMonth, d);
             const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
-            const isToday = d === todayDay && currentMonth === todayMonth && currentYear === todayYear;
+            const isToday = isCurrentMonth && d === today.getDate();
             const dayState = attDayState(d, visibleRoles);
             html += `<tr class="${isWeekend ? 'is-weekend ' : ''}${dayState}" data-att-day-card="${d}"><td class="att-col-date">${d}</td>`;
             const dayName = dateObj.toLocaleDateString('uk-UA', { weekday:'short' });
@@ -726,8 +744,8 @@
     // Спільний "перехід на місяць" — раніше вантажив і рендерив журнал
     // чергувань (schedule), тепер лишає тільки те, що дійсно спільне для
     // всіх табів: рік/місяць, кеш фото на місяць і перерендер активного табу.
-    async function initCalendar() {
-        return runtimeController.initCalendar();
+    async function initCalendar(afterSectionLoaded) {
+        return runtimeController.initCalendar(afterSectionLoaded);
     }
 
 
@@ -933,7 +951,7 @@
             }
         });
         document.querySelectorAll('[data-calendar-select]').forEach((select) => {
-            select.addEventListener('change', initCalendar);
+            select.addEventListener('change', () => initCalendar());
         });
         document.querySelectorAll('[data-month-step]').forEach((button) => {
             button.addEventListener('click', () => stepMonth(Number(button.dataset.monthStep)));
@@ -974,7 +992,7 @@
 
         const actionHandlers = {
             'garbage-clear-month': gClearMonth,
-            'garbage-today': openGarbageToday,
+            'garbage-today': () => openJournalToday('garbage'),
             'go-today': () => goToday(),
             'refresh-data': refreshData,
             'elevator-add': () => {
@@ -1632,17 +1650,17 @@
     bindDayDetailSwipe();
     setTab(currentTab, { load: false });
     if (URL_SECTION === 'shifts') requestTab('shifts');
-    const openTodayOnLoad = URL_FOCUS === 'today' && currentTab === 'garbage' && isTabAllowedForSession('garbage');
+    const openTodayOnLoad = URL_FOCUS === 'today' && TODAY_SECTIONS.includes(currentTab) && isTabAllowedForSession(currentTab);
     if (URL_FOCUS && !openTodayOnLoad) setTimeout(() => focusJournalTarget(URL_FOCUS), 300);
     window.addEventListener('message', event => {
         if (event.origin !== window.location.origin || event.source !== window.parent) return;
         if (event.data?.type !== 'osbb:navigate' || !ALL_TABS.includes(event.data.section)) return;
-        if (event.data.section === 'garbage' && event.data.focus === 'today' && isTabAllowedForSession('garbage')) {
-            setTab('garbage', { load: false });
-            void openGarbageToday();
+        const { section, focus, query } = event.data;
+        if (focus === 'today' && TODAY_SECTIONS.includes(section) && isTabAllowedForSession(section)) {
+            setTab(section, { load: false });
+            void openJournalToday(section);
             return;
         }
-        const { section, focus, query } = event.data;
         const requested = requestTab(section);
         if (requested && section === 'completed-work' && focus === 'search' && typeof query === 'string' && query.trim()) {
             openCompletedWorkSearch(query.trim().slice(0, 160));
@@ -1651,6 +1669,6 @@
         notifyShellSection(currentTab);
         if (event.data.focus) setTimeout(() => focusJournalTarget(event.data.focus), 150);
     });
-    if (openTodayOnLoad) void openGarbageToday();
+    if (openTodayOnLoad) void openJournalToday(currentTab);
     else void initCalendar();
     initRealtime();
