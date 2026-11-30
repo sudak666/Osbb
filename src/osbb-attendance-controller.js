@@ -19,6 +19,7 @@ function createOsbbAttendanceController(options) {
     warn = console.error
   } = options;
   let data = {};
+  let loadRevision = 0;
   const key = () => {
     const { year, month } = getMonth();
     return `${year}-${String(month + 1).padStart(2, "0")}`;
@@ -41,6 +42,9 @@ function createOsbbAttendanceController(options) {
     element.innerHTML = text;
   }
   async function init() {
+    const monthKey = key();
+    const revision = ++loadRevision;
+    const isCurrent = () => revision === loadRevision && monthKey === key();
     setStatus("loading", '<span class="status-label"><span class="material-symbols-rounded journal-inline-icon is-spinning" aria-hidden="true">progress_activity</span> Завантаження…</span>');
     const offline = loadOffline();
     if (offline) {
@@ -54,13 +58,14 @@ function createOsbbAttendanceController(options) {
       return;
     }
     try {
-      const response = await loadCloud(key());
-      const { data: row, error } = response;
+      const { data: row, error } = await loadCloud(monthKey);
+      if (!isCurrent()) return;
       if (error && error.code !== "PGRST116") throw error;
       data = row?.data && typeof row.data === "object" && !Array.isArray(row.data) ? normalizeAttendanceMonth(row.data) : offline || {};
       saveOffline();
       setStatus("ok", '<span class="status-label"><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">check_circle</span>Синхронізовано</span>');
     } catch (error) {
+      if (!isCurrent()) return;
       warn("attendance load error:", error);
       data = offline || {};
       setStatus("error", offline ? '<span class="status-label"><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">wifi_off</span>Офлайн</span>' : '<span class="status-label"><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">error</span>Немає даних</span>');

@@ -25,6 +25,23 @@ test('attendance controller loads cloud month and persists the established offli
   assert.match(status.innerHTML, /Синхронізовано/);
 });
 
+test('attendance controller ignores an earlier month response after opening today', async () => {
+  let month = 6;
+  let release;
+  const previous = new Promise(resolve => { release = resolve; });
+  const { controller, values } = fixture({
+    getMonth: () => ({ year:2026, month, days:31 }),
+    loadCloud: async key => key === '2026-07' ? previous : { data:{ data:{ 8:{ plumber:{ checkIn:'08:00' } } } }, error:null },
+  });
+  const older = controller.init();
+  month = 7;
+  await controller.init();
+  release({ data:{ data:{ 8:{ plumber:{ checkIn:'07:00' } } } }, error:null });
+  await older;
+  assert.equal(controller.getCell(8, 'plumber').checkIn, '08:00');
+  assert.equal(JSON.parse(values.get('att_2026_7'))[8].plumber.checkIn, '08:00');
+});
+
 test('attendance controller saves through the validated PIN-free RPC boundary', async () => {
   let payload = null;
   const { controller } = fixture({ saveCloud: async args => { payload = args; return true; } });

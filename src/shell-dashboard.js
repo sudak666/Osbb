@@ -107,7 +107,7 @@ function renderAttendance(data) {
         <li class="home-row"><span class="home-row-icon">${icon(ROLE_ICONS[row.role])}</span>
         <span class="home-row-main"><strong>${escapeHtml(row.label)}</strong>${row.absence ? `<small class="home-absence">${icon("pause")}${escapeHtml(row.absence)}</small>` : ""}</span>
         <span class="home-chip is-${row.status}">${escapeHtml(row.text)}</span></li>`).join("")}</ul>`;
-  return card("attendance", "Табель сьогодні", "schedule", body, go("tabel", "Відкрити табель", "chevron_right", "text"));
+  return card("attendance", "Табель сьогодні", "schedule", body, go("tabel", "Відкрити табель", "chevron_right", "text", "today"));
 }
 function renderGarbage(data, monthName) {
   if (data.state !== "ok") return card("garbage", "Вивіз сміття", "delete", data.state === "loading" ? skeleton : failed);
@@ -150,7 +150,16 @@ function renderElevator(data, now) {
   const body = visit ? `<p class="home-status">${icon("history")}<span>Останній приїзд: <strong>${escapeHtml(formatShortDate(visit.date))}</strong> (${daysAgo(visit.date, now)})</span></p>${visit.text ? `<p class="home-muted">${escapeHtml(visit.text)}</p>` : ""}` : '<p class="home-muted">За цей і минулий місяць приїздів не записано.</p>';
   return card("elevator", "Ліфтер", "elevator", body, go("completed-work", "Журнал ліфтера", "chevron_right", "text", "elevator"));
 }
-function renderDashboard(data, now) {
+function renderRefreshStatus(now, status) {
+  const date = status.lastSuccessful;
+  const dateLabel = date && isoDate(date) !== isoDate(now) ? `${date.toLocaleDateString("uk-UA", { day: "numeric", month: "long" })}, ` : "";
+  const time = date ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : "";
+  return `<div class="home-refresh">
+        <button type="button" class="home-btn home-btn--text md-state-layer" data-dashboard-refresh aria-label="Оновити дані"${status.loading ? ' aria-disabled="true"' : ""}>${icon("refresh")}<span>Оновити</span></button>
+        <div class="home-refresh-status" role="status">${date ? `<span>Оновлено <time datetime="${date.toISOString()}">${escapeHtml(dateLabel)}${time}</time></span>` : ""}${status.message ? `<span>${escapeHtml(status.message)}</span>` : ""}</div>
+    </div>`;
+}
+function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }) {
   const monthName = MONTHS_NOMINATIVE[now.getMonth()] ?? "";
   const reportMonths = [0, -1].map((offset) => {
     const period = new Date(now.getFullYear(), now.getMonth() + offset, 1);
@@ -167,7 +176,7 @@ function renderDashboard(data, now) {
                     <summary class="home-btn home-btn--tonal md-state-layer">${icon("summarize")}<span>Експорт Excel</span>${icon("expand_more")}</summary>
                     <div class="home-export-options">${reportMonths}</div>
                 </details>
-                <button type="button" class="home-btn home-btn--text md-state-layer" data-dashboard-refresh aria-label="Оновити дані">${icon("refresh")}<span>Оновити</span></button>
+                ${renderRefreshStatus(now, refreshStatus)}
             </div>
         </header>
         <p class="home-report-status" role="status" aria-live="polite"></p>
@@ -188,6 +197,7 @@ function createShellDashboard(options) {
   const warn = options.warn ?? console.warn;
   const REFRESH_AFTER_MS = 6e4;
   let lastLoaded = 0;
+  let lastSuccessful = null;
   let loading = null;
   let exporting = false;
   function closeExport(restoreFocus = false) {
@@ -235,13 +245,18 @@ function createShellDashboard(options) {
     if (result.error) throw result.error;
     return result.data;
   }
+  function render(data, now, status) {
+    const refreshFocused = container.ownerDocument.activeElement?.matches("[data-dashboard-refresh]");
+    container.innerHTML = renderDashboard(data, now, status);
+    if (refreshFocused) container.querySelector("[data-dashboard-refresh]")?.focus({ preventScroll: true });
+  }
   async function load() {
     const now = clock();
     const year = now.getFullYear();
     const month = now.getMonth();
     const prev = new Date(year, month - 1, 1);
     const monthStart = new Date(year, month, 1);
-    container.innerHTML = renderDashboard({ attendance: { state: "loading" }, garbage: { state: "loading" }, stock: { state: "loading" }, works: { state: "loading" }, elevator: { state: "loading" } }, now);
+    render({ attendance: { state: "loading" }, garbage: { state: "loading" }, stock: { state: "loading" }, works: { state: "loading" }, elevator: { state: "loading" } }, now, { lastSuccessful, loading: true, message: "Оновлюю…" });
     const [attendance, garbage, stock, works, elevator] = await Promise.all([
       settle("attendance", async () => {
         const row = unwrap(await client.from("osbb_attendance").select("data").eq("month_key", `${year}-${pad(month + 1)}`).maybeSingle());
@@ -283,7 +298,10 @@ function createShellDashboard(options) {
         return latestElevatorVisit(entries(current), entries(previous), now);
       })
     ]);
-    container.innerHTML = renderDashboard({ attendance, garbage, stock, works, elevator }, now);
+    const loadedCount = [attendance, garbage, stock, works, elevator].filter((card2) => card2.state === "ok").length;
+    if (loadedCount === 5) lastSuccessful = clock();
+    const message = loadedCount === 5 ? void 0 : loadedCount ? "Оновлено частково" : "Не вдалося оновити";
+    render({ attendance, garbage, stock, works, elevator }, now, { lastSuccessful, message });
     lastLoaded = Date.now();
   }
   function setReportStatus(text, isError = false) {

@@ -65,10 +65,13 @@ export function createOsbbRuntimeController(options: OsbbRuntimeControllerOption
         }
         return setTab(tab);
     }
-    async function initCalendar() {
+    async function initCalendar(afterSectionLoaded?: () => void) {
         const month=getSelectedMonth(); if(!Number.isInteger(month.year)||!Number.isInteger(month.month)) throw new TypeError('Invalid selected calendar month');
         options.onMonthChanged?.(month); setSyncStatus('loading'); await loadPhotos(); setSyncStatus('ok'); updateToday();
-        await loaders[currentTab]?.(); await loadDashboard(); return month;
+        await loaders[currentTab]?.();
+        afterSectionLoaded?.();
+        await loadDashboard();
+        return month;
     }
     function safeRealtimeRefresh(tab: string,loader: AsyncLoader) { const active=document.activeElement; if(shouldApplyRealtimeRefresh(currentTab,tab,active?.tagName)) void loader(); }
     function initRealtime() {

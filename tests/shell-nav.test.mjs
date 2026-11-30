@@ -40,7 +40,8 @@ test('only known in-section targets are accepted as focus', async () => {
   assert.equal(isSectionFocus('completed-work', 'elevator'), true);
   assert.equal(isSectionFocus('garbage', 'elevator'), false);
   assert.equal(isSectionFocus('garbage', 'today'), true);
-  assert.equal(isSectionFocus('tabel', 'today'), false);
+  assert.equal(isSectionFocus('tabel', 'today'), true);
+  assert.equal(isSectionFocus('shifts', 'today'), false);
   assert.equal(isSectionFocus('completed-work', '<img>'), false);
   assert.equal(isSectionFocus('completed-work', undefined), false);
 });

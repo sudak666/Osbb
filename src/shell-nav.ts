@@ -60,6 +60,7 @@ export function isMobilePrimarySection(section: ShellSection): boolean {
 const SECTION_FOCUS_TARGETS: Readonly<Partial<Record<ShellSection, readonly string[]>>> = {
     'completed-work': ['elevator', 'search'],
     garbage: ['today'],
+    tabel: ['today'],
     items: ['available', 'running-low', 'out-of-stock', 'search'],
 };
 

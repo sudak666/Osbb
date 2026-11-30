@@ -56,7 +56,7 @@ function createOsbbRuntimeController(options) {
     }
     return setTab(tab);
   }
-  async function initCalendar() {
+  async function initCalendar(afterSectionLoaded) {
     const month = getSelectedMonth();
     if (!Number.isInteger(month.year) || !Number.isInteger(month.month)) throw new TypeError("Invalid selected calendar month");
     options.onMonthChanged?.(month);
@@ -65,6 +65,7 @@ function createOsbbRuntimeController(options) {
     setSyncStatus("ok");
     updateToday();
     await loaders[currentTab]?.();
+    afterSectionLoaded?.();
     await loadDashboard();
     return month;
   }
