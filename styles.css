@@ -105,9 +105,17 @@
     /* ОСНОВНА ОБОЛОНКА: одна навігація для всіх розділів журналу й складу.
        ≥1100px — бічна панель з підписами; 641–1099px — компактна MD3-рейка;
        ≤640px — плаваюче нижнє меню + лист «Ще». */
-    #shell-main { display: none; flex-direction: row; height: 100%; min-height: 100dvh; background: var(--md-sys-color-background, #f4f7fb); color: var(--md-sys-color-on-surface, #1c1b1f); }
-    .shell-nav { flex: 0 0 248px; box-sizing: border-box; scrollbar-width: thin; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: calc(12px + env(safe-area-inset-top)) 12px 12px calc(12px + env(safe-area-inset-left)); background: var(--md-sys-color-surface-container-low, #f6f8f5); border-right: 1px solid var(--md-sys-color-outline-variant, rgba(60, 60, 67, .12)); }
-    .shell-brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 12px; color: var(--md-sys-color-on-surface, #1c1b1f); }
+    #shell-main { --shell-nav-width: 248px; display: none; flex-direction: row; height: 100%; min-height: 100dvh; background: var(--md-sys-color-background, #f4f7fb); color: var(--md-sys-color-on-surface, #1c1b1f); }
+    .shell-nav { flex: 0 0 var(--shell-nav-width); box-sizing: border-box; scrollbar-width: thin; display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: calc(12px + env(safe-area-inset-top)) 12px 12px calc(12px + env(safe-area-inset-left)); background: var(--md-sys-color-surface-container-low, #f6f8f5); border-right: 1px solid var(--md-sys-color-outline-variant, rgba(60, 60, 67, .12)); }
+    .shell-nav-head { display: flex; align-items: center; gap: 4px; }
+    .shell-brand { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; padding: 6px 0 12px; color: var(--md-sys-color-on-surface, #1c1b1f); }
+    .shell-nav-toggle {
+        display: none; flex: none; align-items: center; justify-content: center; width: 36px; height: 40px; padding: 0;
+        border: 1px solid var(--md-sys-color-outline); border-radius: var(--md-sys-shape-corner-full);
+        color: var(--md-sys-color-on-surface-variant); background: transparent; cursor: pointer;
+    }
+    .shell-nav-toggle .material-symbols-rounded { font-size: var(--app-nav-icon-size); }
+    .shell-nav-item[data-tip]::after { display: none; }
     .shell-brand-icon { width: 40px; height: 40px; border-radius: var(--md-sys-shape-corner-large, 16px); background: var(--md-sys-color-primary-container, #dcfce7); color: var(--md-sys-color-on-primary-container, #052e16); font-size: 22px; }
     .shell-brand-copy { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
     .shell-brand-copy strong { font-size: var(--app-font-md); font-weight: 700; white-space: nowrap; }
@@ -131,7 +139,7 @@
     /* Налаштування shell (src/shell-settings.ts): тема, вхід за PIN, автоблокування.
        На комп'ютері — спливна панель біля бічного меню, на телефоні — рядки в листі «Ще». */
     .shell-settings {
-        position: fixed; z-index: 70; left: calc(248px + 12px + env(safe-area-inset-left)); bottom: 12px;
+        position: fixed; z-index: 70; left: calc(var(--shell-nav-width) + 12px + env(safe-area-inset-left)); bottom: 12px;
         width: 300px; max-width: calc(100vw - 24px); box-sizing: border-box; padding: 8px;
         background: var(--md-sys-color-surface-container-high, #eceef0); color: var(--md-sys-color-on-surface, #1c1b1f);
         border: 1px solid var(--md-sys-color-outline, #79747e); border-radius: var(--md-sys-shape-corner-large, 16px);
@@ -293,11 +301,38 @@
     .shell-more-item { min-height: 52px; }
     .shell-more-divider { height: 1px; margin: 8px 16px; background: var(--md-sys-color-outline-variant, rgba(60, 60, 67, .12)); }
 
+    @media (min-width: 1100px) {
+        .shell-nav { position: relative; z-index: 3; }
+        .shell-nav-toggle { display: inline-flex; }
+        #shell-main.is-sidebar-collapsed { --shell-nav-width: 76px; }
+        .is-sidebar-collapsed .shell-nav { padding-inline: calc(8px + env(safe-area-inset-left)) 8px; gap: 4px; }
+        .is-sidebar-collapsed .shell-nav-head { flex-direction: column; }
+        .is-sidebar-collapsed .shell-brand { padding: 4px 0; }
+        .is-sidebar-collapsed .shell-brand-copy { display: none; }
+        .is-sidebar-collapsed .shell-nav-list, .is-sidebar-collapsed .shell-nav-footer { align-items: center; }
+        .is-sidebar-collapsed .shell-nav-group {
+            width: 40px; height: 1px; padding: 0; margin: 8px auto; overflow: hidden; color: transparent;
+            background: var(--md-sys-color-outline-variant);
+        }
+        .is-sidebar-collapsed .shell-nav-item { justify-content: center; width: 48px; padding: 0; }
+        .is-sidebar-collapsed .shell-nav-item .shell-nav-label {
+            position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+        }
+        .shell-nav-toggle[data-tip]::after, .is-sidebar-collapsed .shell-nav-item[data-tip]::after {
+            position: fixed; top: auto; left: calc(var(--shell-nav-width) + 6px);
+        }
+        .shell-nav-toggle[data-tip]:is(:hover, :focus-visible)::after,
+        .is-sidebar-collapsed .shell-nav-item[data-tip]:is(:hover, :focus-visible)::after {
+            display: block; transform: none;
+        }
+        .shell-nav:has([data-tip]:hover) [data-tip]:focus-visible:not(:hover)::after { display: none; }
+    }
+
     @media (max-width: 1099px) and (min-width: 641px) {
-        .shell-nav { flex-basis: 88px; align-items: center; padding-left: calc(8px + env(safe-area-inset-left)); padding-right: 8px; gap: 4px; }
+        #shell-main { --shell-nav-width: 88px; }
+        .shell-nav { align-items: center; padding-left: calc(8px + env(safe-area-inset-left)); padding-right: 8px; gap: 4px; }
         .shell-brand { padding: 4px 0 8px; }
         .shell-brand-copy { display: none; }
-        .shell-settings { left: calc(88px + 12px + env(safe-area-inset-left)); }
         .shell-nav-group { width: 40px; height: 1px; padding: 0; margin: 8px auto; overflow: hidden; color: transparent; background: var(--md-sys-color-outline-variant, rgba(60, 60, 67, .12)); }
         .shell-nav-list, .shell-nav-footer { width: 100%; align-items: center; }
         .shell-nav-item { flex-direction: column; gap: 4px; width: 72px; min-height: 0; padding: 6px 0; border-radius: var(--md-sys-shape-corner-large, 16px); font-size: var(--app-font-xs); text-align: center; }
