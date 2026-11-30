@@ -1546,7 +1546,8 @@ function clearSearchInput(input){
   return true;
 }
 document.addEventListener('keydown',e=>{
-  if((e.key==='/' || (e.ctrlKey && e.key.toLowerCase()==='k')) && !isTypingTarget(e.target)){
+  const searchShortcut=(e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&(e.code==='KeyK'||e.key.toLowerCase()==='k');
+  if(!e.defaultPrevented&&!e.isComposing&&(e.key==='/'||searchShortcut)&&!isTypingTarget(e.target)){
     if(focusActivePageSearch()){
       e.preventDefault();
       return;

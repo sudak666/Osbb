@@ -188,6 +188,17 @@
     </div>
 </div>
 
+<dialog id="shell-quick-nav" class="shell-quick-nav" aria-labelledby="shell-quick-nav-title">
+    <div class="shell-quick-panel">
+        <div class="shell-quick-head">
+            <h2 id="shell-quick-nav-title">Перейти до розділу</h2>
+            <button type="button" class="home-btn home-btn--text md-state-layer" data-quick-nav-close aria-label="Закрити"><span class="material-symbols-rounded" aria-hidden="true">close</span></button>
+        </div>
+        <input type="search" data-quick-nav-query aria-label="Пошук розділу" placeholder="Назва розділу" autocomplete="off" autofocus>
+        <div class="shell-quick-results" data-quick-nav-results></div>
+        <p class="shell-quick-empty" data-quick-nav-empty role="status" hidden>Розділів не знайдено.</p>
+    </div>
+</dialog>
 <div id="shell-report" class="shell-report" role="dialog" aria-modal="true" aria-label="Звіт для керівництва" hidden></div>
 
 <script type="module" src="src/shell.js"></script>

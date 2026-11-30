@@ -33,6 +33,7 @@ function isMobilePrimarySection(section) {
 }
 const SECTION_FOCUS_TARGETS = {
   "completed-work": ["elevator"],
+  garbage: ["today"],
   items: ["available", "running-low", "out-of-stock"]
 };
 function isSectionFocus(section, focus) {

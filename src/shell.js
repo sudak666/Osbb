@@ -3,6 +3,7 @@ import { isAuthSessionValid } from "./auth-session.js";
 import { createShellController } from "./shell-controller.js";
 import { createShellDashboard } from "./shell-dashboard.js";
 import { createModuleLoader, playLaunchSplash } from "./shell-loader.js";
+import { bindShellQuickNav } from "./shell-quick-nav.js";
 import { createShellReport } from "./shell-report.js";
 import { createShellSettings } from "./shell-settings.js";
 import { createSupabaseRestClient, rpc } from "./supabase-api.js";
@@ -10,6 +11,7 @@ let dashboard = null;
 const restClient = createSupabaseRestClient();
 const reportRoot = document.getElementById("shell-report");
 const report = reportRoot ? createShellReport({ root: reportRoot, client: restClient, window }) : null;
+const quickNav = document.querySelector("#shell-quick-nav");
 const splashRoot = document.getElementById("app-splash");
 if (splashRoot) playLaunchSplash({ document, window, root: splashRoot });
 const framesHost = document.getElementById("shell-frames");
@@ -24,10 +26,12 @@ const shellController = createShellController({
     if (section === "home") void dashboard?.refresh();
   },
   onLock: () => {
+    if (quickNav?.open) quickNav.close();
     report?.close();
     settings.setPopoverOpen(false);
   }
 });
+if (quickNav) bindShellQuickNav(quickNav, (section, focus) => shellController.showSection(section, focus));
 const homeContainer = document.getElementById("shell-home");
 if (homeContainer) {
   dashboard = createShellDashboard({

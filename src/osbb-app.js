@@ -392,16 +392,25 @@
         initCalendar();
     }
 
-    function goToday() {
-        yearSelect.value  = now.getFullYear();
-        monthSelect.value = now.getMonth();
+    function goToday(date = new Date()) {
+        yearSelect.value  = date.getFullYear();
+        monthSelect.value = date.getMonth();
         refreshEnhancedSelect(yearSelect);
         refreshEnhancedSelect(monthSelect);
         return initCalendar();
     }
 
+    async function openGarbageToday() {
+        const date = new Date();
+        await goToday(date);
+        if (currentTab !== 'garbage' || !isTabAllowedForSession('garbage')) return;
+        if (currentYear !== date.getFullYear() || currentMonth !== date.getMonth()) return;
+        if (IS_EMBEDDED_SHELL && !window.frameElement?.classList.contains('active')) return;
+        gOpenDayDetail(String(date.getDate()).padStart(2, '0'));
+    }
+
     function updateTodayBtn() {
-        const onTodayMonth = isCalendarMonth(parseInt(yearSelect.value), parseInt(monthSelect.value), now);
+        const onTodayMonth = isCalendarMonth(parseInt(yearSelect.value), parseInt(monthSelect.value), new Date());
         document.getElementById('btn-today').classList.toggle('hidden', onTodayMonth);
     }
 
@@ -965,8 +974,8 @@
 
         const actionHandlers = {
             'garbage-clear-month': gClearMonth,
-            'garbage-today': async () => { await goToday(); gOpenDayDetail(String(new Date().getDate())); },
-            'go-today': goToday,
+            'garbage-today': openGarbageToday,
+            'go-today': () => goToday(),
             'refresh-data': refreshData,
             'elevator-add': () => {
                 const dayEl = document.getElementById('elevator-new-day');
@@ -1606,14 +1615,21 @@
     bindDayDetailSwipe();
     setTab(currentTab, { load: false });
     if (URL_SECTION === 'shifts') requestTab('shifts');
-    if (URL_FOCUS) setTimeout(() => focusJournalTarget(URL_FOCUS), 300);
+    const openTodayOnLoad = URL_FOCUS === 'today' && currentTab === 'garbage' && isTabAllowedForSession('garbage');
+    if (URL_FOCUS && !openTodayOnLoad) setTimeout(() => focusJournalTarget(URL_FOCUS), 300);
     window.addEventListener('message', event => {
         if (event.origin !== window.location.origin || event.source !== window.parent) return;
         if (event.data?.type !== 'osbb:navigate' || !ALL_TABS.includes(event.data.section)) return;
+        if (event.data.section === 'garbage' && event.data.focus === 'today' && isTabAllowedForSession('garbage')) {
+            setTab('garbage', { load: false });
+            void openGarbageToday();
+            return;
+        }
         requestTab(event.data.section);
         // «Зміни» спершу питають PIN: повертаємо shell фактичний розділ, щоб меню не підсвічувало чужий.
         notifyShellSection(currentTab);
         if (event.data.focus) setTimeout(() => focusJournalTarget(event.data.focus), 150);
     });
-    initCalendar();
+    if (openTodayOnLoad) void openGarbageToday();
+    else void initCalendar();
     initRealtime();
