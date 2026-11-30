@@ -67,10 +67,18 @@ test('dashboard formatting and rendering escape user text', () => {
   const html = renderDashboard({
     attendance: { state: 'loading' },
     garbage: { state: 'error' },
-    stock: { state: 'ok', value: { summary: stockSummary([], []), recent: [{ item_id: 1, item_name: '<img src=x>', quantity: 1, issued_to: null, issued_at: '2026-11-01T10:00:00Z' }] } },
+    stock: { state: 'ok', value: { summary: stockSummary([], []), recent: [
+      { item_id: 1, item_name: '<img src=x>', quantity: 1, unit: 'м', issued_to: '  монтажники CCTV  ', issued_at: '2026-11-01T10:00:00Z' },
+      { item_id: null, quantity: 3, issued_to: null },
+    ] } },
     works: { state: 'ok', value: { monthCount: 0, recent: [] } },
     elevator: { state: 'ok', value: null },
-  }, new Date(2026, 10, 15));
+  }, new Date(2026, 0, 15));
+  assert.match(html, /Монтажники CCTV/);
+  assert.match(html, /−1 м</);
+  assert.match(html, /−3<\/span>/);
+  assert.match(html, /data-dashboard-report="2026-01">січень 2026/);
+  assert.match(html, /data-dashboard-report="2025-12">грудень 2025/);
   assert.equal(html.includes('<img src=x>'), false);
   assert.equal(html.includes('&lt;img src=x&gt;'), true);
   assert.equal(html.includes('data-dashboard-go="completed-work"'), true);
