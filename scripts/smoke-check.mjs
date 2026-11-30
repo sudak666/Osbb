@@ -3266,16 +3266,13 @@ ${sharedSelectText}`;
   }
 }
 
-// Світла inverse-surface темної теми завжди отримує темний текст snackbar,
-// тому «Збережено» не стає білим на майже білому фоні після зміни теми.
+// Snackbar використовує семантичну пару inverse-surface та inverse-on-surface в обох темах.
 {
   const journalCss = readFileSync('osbb/styles.css', 'utf8');
   const skladCss = readFileSync('sklad/styles.css', 'utf8');
-  const label = 'dark theme snackbars keep readable inverse-surface contrast';
-  const required = [
-    [journalCss, '.theme-dark .ios-toast { color:var(--md-sys-color-background,#121214); }'],
-    [skladCss, '.theme-dark #toast,.theme-dark #toast.success,.theme-dark #toast.error,.theme-dark #toast.info{color:var(--md-sys-color-background,#121214);}'],
-  ];
+  const label = 'snackbars use shared inverse-surface colors';
+  const pair = 'background:var(--md-sys-color-inverse-surface,#1e293b);color:var(--md-sys-color-inverse-on-surface,#fff);';
+  const required = [journalCss, skladCss].map(css => [css.replace(/\s+/g, ''), pair]);
   const missing = required.filter(([text, needle]) => !text.includes(needle)).map(([, needle]) => needle);
   if (missing.length) {
     failed += 1;

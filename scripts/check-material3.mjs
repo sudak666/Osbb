@@ -22,7 +22,7 @@ const requiredRoles = [
 ];
 
 function themeBlock(selector) {
-  const start = tokensCss.indexOf(selector);
+  const start = tokensCss.indexOf(`\n${selector}`);
   assert.notEqual(start, -1, `Не знайдено тему ${selector}`);
   const open = tokensCss.indexOf('{', start);
   const close = tokensCss.indexOf('\n}', open);
