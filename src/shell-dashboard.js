@@ -3,10 +3,11 @@ import { plural } from "./uk-plural.js";
 import { escapeHtml } from "./app-security.js";
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth } from "./osbb-attendance.js";
 import { elevatorEntriesFromResponse } from "./osbb-elevator.js";
-import { garbageBins, garbageMonthKey, garbageMonthKeyCandidates, normalizeGarbageMonth } from "./osbb-garbage.js";
+import { garbageBins, garbageMonthKeyCandidates, migrateGarbageData, normalizeGarbageMonth } from "./osbb-garbage.js";
 import { buildMonthlyReportSheets, monthlyReportFileName, monthRange } from "./monthly-report.js";
 import { estimatedItemValue } from "./sklad-domain.js";
 import { isLowStock } from "./sklad-purchasing.js";
+import { bindDashboardActions } from "./shell-dashboard-actions.js";
 const STAFF_ROLES = ["electrician", "janitor", "plumber"];
 const ROLE_LABELS = { electrician: "Електрик", janitor: "Двірник", plumber: "Сантехнік" };
 const ROLE_ICONS = { electrician: "bolt", janitor: "cleaning_services", plumber: "plumbing" };
@@ -21,11 +22,15 @@ function attendanceToday(monthData, day) {
     const cell = dayData[role] || {};
     const label = ROLE_LABELS[role];
     const absence = cell.breakStart && cell.breakEnd ? `відсутність ${cell.breakStart}–${cell.breakEnd}` : "";
-    if (cell.checkIn && cell.checkOut) {
+    if (cell.checkIn && cell.checkOut && Boolean(cell.breakStart) === Boolean(cell.breakEnd)) {
       const hours = attendanceHours(cell);
       return { role, label, status: "done", text: `${cell.checkIn}–${cell.checkOut} · ${formatAttendanceDuration(hours)}`, absence };
     }
-    if (cell.checkIn) return { role, label, status: "working", text: `На роботі з ${cell.checkIn}`, absence };
+    if (cell.checkIn && !cell.checkOut && cell.breakStart && !cell.breakEnd) {
+      return { role, label, status: "away", text: `Відсутній з ${cell.breakStart}`, absence };
+    }
+    if (cell.checkIn && !cell.checkOut && (!cell.breakEnd || cell.breakStart)) return { role, label, status: "working", text: `На роботі з ${cell.checkIn}`, absence };
+    if (Object.values(cell).some(Boolean)) return { role, label, status: "partial", text: "Уточніть час у табелі", absence };
     return { role, label, status: "none", text: "Не відмічено", absence: "" };
   });
 }
@@ -77,17 +82,17 @@ function formatMoney(value) {
 function formatLongDate(date) {
   return `${WEEKDAYS[date.getDay()]}, ${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]}`;
 }
-function formatShortDate(value) {
-  const date = value instanceof Date ? value : value ? new Date(value) : null;
+function formatShortDate(value, includeYear = false) {
+  const date = value instanceof Date ? value : value ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value) : null;
   if (!date || Number.isNaN(date.getTime())) return "";
-  return `${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]}`;
+  return `${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]}${includeYear ? ` ${date.getFullYear()}` : ""}`;
 }
 function daysAgo(date, now) {
   const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const diff = Math.round((startOf(now) - startOf(date)) / 864e5);
   if (diff <= 0) return "сьогодні";
   if (diff === 1) return "вчора";
-  return `${diff} дн. тому`;
+  return `${diff} ${plural(diff, "день", "дні", "днів")} тому`;
 }
 const icon = (name, extra = "") => `<span class="material-symbols-rounded${extra ? ` ${extra}` : ""}" aria-hidden="true">${name}</span>`;
 const go = (section, label, iconName, tone = "tonal", focus = "") => {
@@ -96,53 +101,79 @@ const go = (section, label, iconName, tone = "tonal", focus = "") => {
 };
 const skeleton = '<div class="home-skel" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>';
 const failed = '<p class="home-error">' + icon("cloud_off") + "Не вдалося завантажити. Перевірте мережу й оновіть.</p>";
+const actionButton = (label, attrs, tone = "outlined", glyph = "") => `<button type="button" class="home-btn home-btn--${tone} md-state-layer" ${attrs}>${glyph ? icon(glyph) : ""}<span>${label}</span></button>`;
 function card(id, title, iconName, body, footer = "") {
   return `<article class="home-card" id="home-card-${id}">
         <header class="home-card-head"><span class="home-card-icon">${icon(iconName)}</span><h2>${escapeHtml(title)}</h2></header>
         <div class="home-card-body">${body}</div>${footer ? `<footer class="home-card-foot">${footer}</footer>` : ""}
     </article>`;
 }
-function renderAttendance(data) {
-  const body = data.state === "loading" ? skeleton : data.state === "error" ? failed : `<ul class="home-list">${data.value.map((row) => `
-        <li class="home-row"><span class="home-row-icon">${icon(ROLE_ICONS[row.role])}</span>
-        <span class="home-row-main"><strong>${escapeHtml(row.label)}</strong>${row.absence ? `<small class="home-absence">${icon("pause")}${escapeHtml(row.absence)}</small>` : ""}</span>
-        <span class="home-chip is-${row.status}">${escapeHtml(row.text)}</span></li>`).join("")}</ul>`;
-  return card("attendance", "Табель сьогодні", "schedule", body, go("tabel", "Відкрити табель", "chevron_right", "text", "today"));
+function renderAttendance(data, canEdit) {
+  const body = data.state === "loading" ? skeleton : data.state === "error" ? failed : `<ul class="home-list">${data.value.map((row) => {
+    const button = (label, action) => actionButton(label, `data-attendance-action="${action}" data-role="${row.role}" aria-label="${row.label} — ${label}"`);
+    const actions = row.status === "none" ? button("Прийшов", "checkIn") : row.status === "away" ? button("Повернувся", "breakEnd") : row.status === "working" ? (row.absence ? "" : button("Відлучився", "breakStart")) + button("Пішов", "checkOut") : "";
+    return `<li class="home-row home-attendance-row"><span class="home-row-icon">${icon(ROLE_ICONS[row.role])}</span>
+            <span class="home-row-main"><strong>${escapeHtml(row.label)}</strong><small>${escapeHtml(row.text)}</small>${row.absence ? `<small>${escapeHtml(row.absence)}</small>` : ""}</span>
+            ${canEdit && actions ? `<div class="home-inline">${actions}</div>` : ""}</li>`;
+  }).join("")}</ul>`;
+  return card("attendance", "Табель сьогодні", "schedule", body, go("tabel", "Повний табель", "chevron_right", "text", "today"));
 }
-function renderGarbage(data, monthName) {
+function renderGarbage(data, monthName, canEdit) {
   if (data.state !== "ok") return card("garbage", "Вивіз сміття", "delete", data.state === "loading" ? skeleton : failed);
   const g = data.value;
-  const status = g.recorded ? `<p class="home-status is-ok">${icon("check_circle")}<span>Сьогодні записано${g.time ? ` о ${escapeHtml(g.time)}` : ""}${g.bins ? `: <strong>${g.bins}</strong> ${plural(g.bins, "бак", "баки", "баків")}` : ""}</span></p>` : `<p class="home-status is-warn">${icon("pending")}<span>Сьогодні ще не записано</span></p>`;
+  const status = g.recorded ? `<p class="home-status is-ok">${icon("check_circle")}<span><strong>${g.bins}</strong> ${plural(g.bins, "бак", "баки", "баків")} внесено${g.time ? ` о <time>${escapeHtml(g.time)}</time>` : ""}</span></p>` : `<p class="home-status is-warn">${icon("pending")}<span>Сьогодні ще не записано</span></p>`;
   const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${plural(g.monthDays, "день", "дні", "днів")}, ${g.monthBins} ${plural(g.monthBins, "бак", "баки", "баків")}</p>`;
-  return card("garbage", "Вивіз сміття", "delete", status + month, go("garbage", g.recorded ? "Запис за сьогодні" : "Записати за сьогодні", g.recorded ? "chevron_right" : "add", g.recorded ? "text" : "tonal", "today"));
+  const form = canEdit ? `<form class="home-inline" data-dashboard-garbage${g.recorded ? " hidden" : ""}>
+        <label class="home-field">Кількість баків<input name="bins" type="number" inputmode="numeric" min="0" max="999" step="1" ${g.recorded ? `value="${g.bins}"` : ""} required></label>
+        <button class="home-btn home-btn--tonal md-state-layer" type="submit">Зберегти</button>
+    </form>` : "";
+  const edit = canEdit && g.recorded ? actionButton("Змінити", "data-garbage-edit", "outlined", "edit") : "";
+  return card("garbage", "Вивіз сміття", "delete", `<div class="home-inline">${status}${edit}</div>` + form + month, go("garbage", "Журнал сміття", "chevron_right", "text", "today"));
 }
-function renderStock(data, monthName) {
+function renderStock(data, canEdit) {
   if (data.state !== "ok") return card("stock", "Склад", "inventory_2", data.state === "loading" ? skeleton : failed);
   const { summary: s, recent } = data.value;
   const metrics = `<div class="home-metrics">
         <button type="button" class="home-metric md-state-layer" data-dashboard-go="items" data-dashboard-focus="available"><strong>${s.available}</strong><span>у наявності</span></button>
         <button type="button" class="home-metric md-state-layer" data-dashboard-go="items" data-dashboard-focus="running-low"><strong>${s.low}</strong><span>з них закінчуються</span></button>
-        <button type="button" class="home-metric md-state-layer${s.outOfStock ? " is-warn" : ""}" data-dashboard-go="items" data-dashboard-focus="out-of-stock"><strong>${s.outOfStock}</strong><span>закінчились</span></button>
-    </div>
-    <p class="home-muted">Загальна вартість залишків ≈ <strong>${formatMoney(s.value)}</strong>. За ${monthName} видано ${s.monthIssues} ${s.monthIssues === 1 ? "раз" : "разів"}${s.monthSpend ? ` на ≈ ${formatMoney(s.monthSpend)}` : ""}.</p>`;
+        <button type="button" class="home-metric md-state-layer" data-dashboard-go="items" data-dashboard-focus="out-of-stock"><strong>${s.outOfStock}</strong><span>закінчились</span></button>
+    </div><p class="home-muted">Вартість залишків ≈ <strong>${formatMoney(s.value)}</strong></p>`;
   const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((log) => {
     const recipient = log.issued_to?.trim() ?? "";
     const recipientLabel = recipient.slice(0, 1).toLocaleUpperCase("uk-UA") + recipient.slice(1);
     const unit = log.unit?.trim();
     const quantityLabel = unit ? `${log.quantity} ${unit}` : String(log.quantity);
-    return `<li class="home-row"><span class="home-row-main"><strong>${escapeHtml(log.item_name || "—")}</strong><small>${escapeHtml(formatShortDate(log.issued_at))}${recipientLabel ? ` · ${escapeHtml(recipientLabel)}` : ""}</small></span>
+    const details = [log.issued_at ? formatClock(new Date(log.issued_at)) : "", recipientLabel].filter(Boolean).join(" · ");
+    return `<li class="home-row"><span class="home-row-main"><strong>${escapeHtml(log.item_name || "—")}</strong><small>${escapeHtml(details)}</small></span>
             <span class="home-qty">−${escapeHtml(quantityLabel)}</span></li>`;
-  }).join("")}</ul>` : '<p class="home-muted">Видач ще не було.</p>';
-  return card("stock", "Склад", "inventory_2", metrics + '<h3 class="home-subhead">Останні видачі</h3>' + list, go("items", "Відкрити склад", "chevron_right", "text"));
+  }).join("")}</ul>` : '<p class="home-muted">Сьогодні видач ще не було.</p>';
+  const issue = canEdit ? `<div>${actionButton("Видати зі складу", "data-dashboard-issue", "tonal", "add")}</div>` : "";
+  return card("stock", "Склад · видача", "inventory_2", issue + '<h3 class="home-subhead">Видачі сьогодні</h3>' + list + `<details class="home-stock-details"><summary>Залишки складу</summary>${metrics}</details>`, go("items", "Відкрити склад", "chevron_right", "text"));
 }
-function renderWorks(data, monthName) {
-  if (data.state !== "ok") return card("works", "Виконані роботи", "task_alt", data.state === "loading" ? skeleton : failed);
+function renderWorks(data, monthName, state) {
+  const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton("В роботі", `data-works-view="active" aria-pressed="${state.worksView === "active"}"`)}${actionButton("Виконані", `data-works-view="done" aria-pressed="${state.worksView === "done"}"`)}</div>` : "";
+  const footer = go("completed-work", "Додати виконану роботу", "add");
+  if (state?.worksView === "active") {
+    const tickets = state.tickets;
+    const list2 = tickets === null ? `<div>${actionButton("Відкрити заявки", "data-tickets-unlock")}</div>` : tickets.length ? `<ul class="home-list home-list--compact">${tickets.map((ticket) => {
+      const id = escapeHtml(ticket.id);
+      const status = ticket.started ? "В роботі" : ticket.worker_role ? "Передано" : "Нова";
+      const worker = ticket.worker_role ? ` · ${escapeHtml(ROLE_LABELS[ticket.worker_role])}` : "";
+      const buttons = ticket.worker_role ? (ticket.started ? "" : actionButton("Взяти в роботу", `data-ticket-start="${id}"`)) + actionButton("Готово", `data-ticket-done="${id}"`) : actionButton("Призначити", `data-ticket-assign="${id}"`);
+      return `<li class="home-row home-ticket">
+                    <span class="home-row-main"><strong>${escapeHtml(ticket.description)}</strong><small>${escapeHtml(ticket.location)} · ${status}${worker}</small></span>
+                    <div class="home-inline">${buttons}</div>
+                </li>`;
+    }).join("")}</ul>` : '<p class="home-muted">Активних заявок немає.</p>';
+    return card("works", "Заявки та роботи", "task_alt", tabs + list2, footer);
+  }
+  if (data.state !== "ok") return card("works", "Заявки та роботи", "task_alt", tabs + (data.state === "loading" ? skeleton : failed), footer);
   const { monthCount, recent } = data.value;
   const head = `<p class="home-muted">За ${monthName}: <strong>${monthCount}</strong> ${monthCount === 1 ? "запис" : monthCount > 1 && monthCount < 5 ? "записи" : "записів"}</p>`;
   const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((row) => `
         <li class="home-row"><span class="home-row-icon">${icon(WORK_ROLE_ICONS[row.worker_role] || "work")}</span>
-        <span class="home-row-main"><strong>${escapeHtml(row.description)}</strong><small>${escapeHtml(formatShortDate(row.work_date))} · ${escapeHtml(WORK_ROLE_LABELS[row.worker_role] || row.worker_role)}</small></span></li>`).join("")}</ul>` : '<p class="home-muted">Записів ще немає.</p>';
-  return card("works", "Виконані роботи", "task_alt", head + list, go("completed-work", "Додати роботу", "add"));
+        <span class="home-row-main"><strong>${escapeHtml(row.description.trimEnd().replace(/(?<![.!?])\.$/, ""))}</strong><small>${escapeHtml(formatShortDate(row.work_date, true))} · ${escapeHtml(WORK_ROLE_LABELS[row.worker_role] || row.worker_role)}</small></span></li>`).join("")}</ul>` : '<p class="home-muted">Записів ще немає.</p>';
+  return card("works", "Заявки та роботи", "task_alt", tabs + head + list, footer);
 }
 function renderElevator(data, now) {
   if (data.state !== "ok") return card("elevator", "Ліфтер", "elevator", data.state === "loading" ? skeleton : failed);
@@ -153,44 +184,42 @@ function renderElevator(data, now) {
 function renderRefreshStatus(now, status) {
   const date = status.lastSuccessful;
   const dateLabel = date && isoDate(date) !== isoDate(now) ? `${date.toLocaleDateString("uk-UA", { day: "numeric", month: "long" })}, ` : "";
-  const time = date ? `${pad(date.getHours())}:${pad(date.getMinutes())}` : "";
-  return `<div class="home-refresh">
-        <button type="button" class="home-btn home-btn--text md-state-layer" data-dashboard-refresh aria-label="Оновити дані"${status.loading ? ' aria-disabled="true"' : ""}>${icon("refresh")}<span>Оновити</span></button>
-        <div class="home-refresh-status" role="status">${date ? `<span>Оновлено <time datetime="${date.toISOString()}">${escapeHtml(dateLabel)}${time}</time></span>` : ""}${status.message ? `<span>${escapeHtml(status.message)}</span>` : ""}</div>
-    </div>`;
+  return `<div class="home-refresh-status" role="status">${date ? `<span>Дані оновлено <time datetime="${date.toISOString()}">${escapeHtml(dateLabel)}${formatClock(date)}</time></span>` : ""}${status.message ? `<span>${escapeHtml(status.message)}</span>` : ""}</div>`;
 }
-function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }) {
+function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }, actions) {
   const monthName = MONTHS_NOMINATIVE[now.getMonth()] ?? "";
   const reportMonths = [0, -1].map((offset) => {
     const period = new Date(now.getFullYear(), now.getMonth() + offset, 1);
     const key = isoDate(period).slice(0, 7);
     return `<button type="button" class="home-btn home-export-option md-state-layer" data-dashboard-report="${key}">${MONTHS_NOMINATIVE[period.getMonth()]} ${period.getFullYear()}</button>`;
   }).join("");
-  return `<div class="home-wrap">
+  return `<div class="home-wrap" data-dashboard-date="${isoDate(now)}">
         <header class="home-head">
-            <div><p class="home-date">${escapeHtml(formatLongDate(now))}</p><h1>Сьогодні</h1></div>
+            <div><p class="home-date">${escapeHtml(formatLongDate(now))}</p><h1>Сьогодні</h1>${renderRefreshStatus(now, refreshStatus)}</div>
             <div class="home-head-actions">
-                <button type="button" class="home-btn home-btn--text home-quick-trigger md-state-layer" data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K" aria-label="Швидкий пошук" data-tip="Швидкий пошук (Ctrl+K)">${icon("search")}</button>
-                <button type="button" class="home-btn home-btn--filled md-state-layer" data-dashboard-management-report>${icon("article")}<span>Звіт для керівництва</span></button>
+                ${actions ? actionButton("Нова заявка", "data-dashboard-ticket", "filled", "add") : ""}
+                ${actionButton("Пошук", 'data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K" data-tip="Швидкий пошук (Ctrl+K)"', "outlined", "search")}
+                ${actionButton("Звіт для керівництва", "data-dashboard-management-report", "outlined", "article")}
                 <details class="home-export">
-                    <summary class="home-btn home-btn--tonal md-state-layer">${icon("summarize")}<span>Експорт Excel</span>${icon("expand_more")}</summary>
+                    <summary class="home-btn home-btn--outlined md-state-layer">${icon("summarize")}<span>Excel</span>${icon("expand_more")}</summary>
                     <div class="home-export-options">${reportMonths}</div>
                 </details>
-                ${renderRefreshStatus(now, refreshStatus)}
+                ${actionButton("Оновити", `data-dashboard-refresh aria-label="Оновити дані"${refreshStatus.loading ? ' aria-disabled="true"' : ""}`, "outlined", "refresh")}
             </div>
         </header>
         <p class="home-report-status" role="status" aria-live="polite"></p>
         <div class="home-grid">
-            ${renderAttendance(data.attendance)}
-            ${renderGarbage(data.garbage, monthName)}
-            ${renderStock(data.stock, monthName)}
-            ${renderWorks(data.works, monthName)}
+            ${renderGarbage(data.garbage, monthName, Boolean(actions))}
+            ${renderAttendance(data.attendance, Boolean(actions))}
+            ${renderWorks(data.works, monthName, actions)}
+            ${renderStock(data.stock, Boolean(actions))}
             ${renderElevator(data.elevator, now)}
         </div>
     </div>`;
 }
 const pad = (value) => String(value).padStart(2, "0");
 const isoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+const formatClock = (date) => Number.isNaN(date.getTime()) ? "" : `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 function createShellDashboard(options) {
   const { container, client } = options;
   const clock = options.now ?? (() => /* @__PURE__ */ new Date());
@@ -200,6 +229,24 @@ function createShellDashboard(options) {
   let lastSuccessful = null;
   let loading = null;
   let exporting = false;
+  let stockItems = [];
+  let garbageMonth = "";
+  let dashboardView = null;
+  const actions = bindDashboardActions({
+    container,
+    client,
+    warn,
+    now: clock,
+    refresh: async () => {
+      if (loading) await loading;
+      await refresh(true);
+    },
+    getItems: () => stockItems,
+    getGarbageMonth: () => garbageMonth,
+    onViewChanged: () => {
+      if (dashboardView) render(dashboardView.data, dashboardView.now, dashboardView.status);
+    }
+  });
   function closeExport(restoreFocus = false) {
     const menu = container.querySelector(".home-export[open]");
     if (!menu) return;
@@ -246,9 +293,11 @@ function createShellDashboard(options) {
     return result.data;
   }
   function render(data, now, status) {
-    const refreshFocused = container.ownerDocument.activeElement?.matches("[data-dashboard-refresh]");
-    container.innerHTML = renderDashboard(data, now, status);
-    if (refreshFocused) container.querySelector("[data-dashboard-refresh]")?.focus({ preventScroll: true });
+    dashboardView = { data, now, status };
+    const active = container.ownerDocument.activeElement;
+    const focus = active?.matches("[data-dashboard-refresh]") ? "[data-dashboard-refresh]" : active?.matches("[data-works-view]") ? `[data-works-view="${actions.worksView}"]` : "";
+    container.innerHTML = renderDashboard(data, now, status, actions);
+    if (focus) container.querySelector(focus)?.focus({ preventScroll: true });
   }
   async function load() {
     const now = clock();
@@ -256,6 +305,9 @@ function createShellDashboard(options) {
     const month = now.getMonth();
     const prev = new Date(year, month - 1, 1);
     const monthStart = new Date(year, month, 1);
+    const todayStart = new Date(year, month, now.getDate());
+    const tomorrow = new Date(year, month, now.getDate() + 1);
+    const monthCandidates = garbageMonthKeyCandidates(year, month);
     render({ attendance: { state: "loading" }, garbage: { state: "loading" }, stock: { state: "loading" }, works: { state: "loading" }, elevator: { state: "loading" } }, now, { lastSuccessful, loading: true, message: "Оновлюю…" });
     const [attendance, garbage, stock, works, elevator] = await Promise.all([
       settle("attendance", async () => {
@@ -263,19 +315,24 @@ function createShellDashboard(options) {
         return attendanceToday(row?.data, now.getDate());
       }),
       settle("garbage", async () => {
-        const row = unwrap(await client.from("garbage").select("data").eq("month_key", garbageMonthKey(year, month)).maybeSingle());
-        return garbageToday(row?.data, now.getDate());
+        garbageMonth = monthCandidates[0];
+        for (const key of monthCandidates) {
+          const row = unwrap(await client.from("garbage").select("data").eq("month_key", key).maybeSingle());
+          if (!row) continue;
+          garbageMonth = key;
+          return garbageToday(migrateGarbageData(normalizeGarbageMonth(row.data)).data, now.getDate());
+        }
+        return garbageToday(null, now.getDate());
       }),
       settle("stock", async () => {
-        const [items, monthLogs, recent] = await Promise.all([
+        const [items, recent] = await Promise.all([
           client.from("inventory_items").select("id,name,quantity,unit,price_unit,is_internal,min_quantity"),
-          client.from("inventory_logs").select("item_id,quantity").gte("issued_at", monthStart.toISOString()),
-          client.from("inventory_logs").select("item_id,item_name,quantity,issued_to,issued_at").order("issued_at", { ascending: false }).limit(3)
+          client.from("inventory_logs").select("item_id,item_name,quantity,issued_to,issued_at").gte("issued_at", todayStart.toISOString()).lte("issued_at", new Date(tomorrow.getTime() - 1).toISOString()).order("issued_at", { ascending: false }).limit(3)
         ]);
-        const stockItems = unwrap(items) || [];
+        stockItems = unwrap(items) || [];
         const unitById = new Map(stockItems.map((item) => [String(item.id), item.unit]));
         return {
-          summary: stockSummary(stockItems, unwrap(monthLogs) || []),
+          summary: stockSummary(stockItems, []),
           recent: (unwrap(recent) || []).map((log) => ({
             ...log,
             unit: unitById.get(String(log.item_id))
@@ -285,7 +342,7 @@ function createShellDashboard(options) {
       settle("works", async () => {
         const [monthRows, recent] = await Promise.all([
           client.from("completed_work").select("id").gte("work_date", isoDate(monthStart)),
-          client.from("completed_work").select("work_date,worker_role,description").order("work_date", { ascending: false }).limit(3)
+          client.from("completed_work").select("work_date,worker_role,description").order("work_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(3)
         ]);
         return { monthCount: (unwrap(monthRows) || []).length, recent: unwrap(recent) || [] };
       }),
@@ -296,7 +353,8 @@ function createShellDashboard(options) {
         ]);
         const entries = (result) => elevatorEntriesFromResponse(unwrap(result)?.data);
         return latestElevatorVisit(entries(current), entries(previous), now);
-      })
+      }),
+      actions.reloadTickets()
     ]);
     const loadedCount = [attendance, garbage, stock, works, elevator].filter((card2) => card2.state === "ok").length;
     if (loadedCount === 5) lastSuccessful = clock();
@@ -361,7 +419,7 @@ function createShellDashboard(options) {
     });
     return loading;
   }
-  return { refresh, downloadReport };
+  return { refresh, downloadReport, lock: actions.lock };
 }
 export {
   attendanceToday,

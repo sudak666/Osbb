@@ -98,7 +98,10 @@ function createSupabaseRestClient(options = {}) {
         return query;
       },
       order(column, settings) {
-        state.filters.push(`order=${column}.${settings?.ascending === false ? "desc" : "asc"}`);
+        const entry = `${column}.${settings?.ascending === false ? "desc" : "asc"}`;
+        const index = state.filters.findIndex((filter) => filter.startsWith("order="));
+        if (index === -1) state.filters.push(`order=${entry}`);
+        else state.filters[index] += `,${entry}`;
         return query;
       },
       limit(value) {

@@ -42,7 +42,7 @@ function bindShellQuickNav(dialog, navigate) {
   function open() {
     const main = doc.getElementById("shell-main");
     if (!main?.getClientRects().length || dialog.open) return false;
-    if (doc.querySelector("#shell-report:not([hidden]), #shell-more-sheet:not([hidden]), #shell-settings:not([hidden]), #app-splash:not([hidden])")) return false;
+    if (doc.querySelector("#shell-report:not([hidden]), #shell-more-sheet:not([hidden]), #shell-settings:not([hidden]), #app-splash:not([hidden]), .home-dialog[open]")) return false;
     input.value = "";
     filter();
     dialog.showModal();

@@ -19,7 +19,7 @@ const moduleLoader = framesHost ? createModuleLoader({ document, host: framesHos
 const shellController = createShellController({
     document, window, navigator, rpc, moduleLoader,
     onSectionShown: (section) => { if (section === 'home') void dashboard?.refresh(); },
-    onLock: () => { if (quickNav?.open) quickNav.close(); report?.close(); settings.setPopoverOpen(false); },
+    onLock: () => { if (quickNav?.open) quickNav.close(); report?.close(); dashboard?.lock(); settings.setPopoverOpen(false); },
 });
 if (quickNav) bindShellQuickNav(quickNav, shellController.showSection);
 const homeContainer = document.getElementById('shell-home');
