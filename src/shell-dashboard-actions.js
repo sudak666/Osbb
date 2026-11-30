@@ -1,0 +1,348 @@
+// Згенеровано з src/shell-dashboard-actions.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
+import { escapeHtml } from "./app-security.js";
+import { loadStoredStaffSession, OPERATOR_ROLES } from "./osbb-staff.js";
+import { buildIssuePayload } from "./sklad-movements.js";
+import { movementErrorMessage } from "./sklad-movements-controller.js";
+const roles = { electrician: "Електрик", janitor: "Двірник", plumber: "Сантехнік" };
+const attendanceFields = ["checkIn", "breakStart", "breakEnd", "checkOut"];
+const outline = "home-btn home-btn--outlined md-state-layer";
+const tonal = "home-btn home-btn--tonal md-state-layer";
+const twoDigits = (value) => String(value).padStart(2, "0");
+const clockTime = (date) => `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
+const dateKey = (date) => `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+function radio(name, value, label, checked = false) {
+  return `<label class="home-choice md-state-layer"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? " checked" : ""} required><span>${escapeHtml(label)}</span></label>`;
+}
+const workerOptions = Object.entries(roles).map(([role, label]) => radio("role", role, label)).join("");
+function bindDashboardActions({ container, client, now, getItems, getGarbageMonth, refresh, onViewChanged, warn }) {
+  const document = container.ownerDocument;
+  const dialog = document.createElement("dialog");
+  dialog.className = "shell-quick-nav home-dialog";
+  dialog.setAttribute("aria-labelledby", "home-action-title");
+  document.body.append(dialog);
+  let credentials = null;
+  let tickets = null;
+  let worksView = "active";
+  let generation = 0;
+  let pending = false;
+  let submitDialog = null;
+  let issueAttempt = null;
+  let ticketAttempt = null;
+  function setMessage(text, error = false) {
+    const target = dialog.open ? dialog.querySelector("[data-action-message]") : container.querySelector(".home-report-status");
+    if (!target) return;
+    target.textContent = text;
+    target.classList.toggle("is-error", error);
+  }
+  async function rpc(name, params) {
+    const result = await client.rpcResult(name, params);
+    if (result.error) throw result.error;
+    return result.data;
+  }
+  async function run(task) {
+    if (pending) return;
+    const revision = generation;
+    const current = () => generation === revision;
+    pending = true;
+    const active = document.activeElement;
+    const submit = dialog.querySelector('button[type="submit"]');
+    if (submit && dialog.open) submit.disabled = true;
+    if (active instanceof HTMLButtonElement && container.contains(active)) active.setAttribute("aria-disabled", "true");
+    setMessage("Зберігаю…");
+    try {
+      await task(current);
+    } catch (error) {
+      warn("dashboard action failed", error instanceof Error ? error.message : error?.code);
+      if (current()) setMessage(error instanceof Error ? error.message : "Не вдалося виконати дію. Спробуйте ще раз.", true);
+    } finally {
+      if (submit) submit.disabled = false;
+      if (active instanceof HTMLButtonElement && container.contains(active)) active.removeAttribute("aria-disabled");
+      pending = false;
+    }
+  }
+  function openDialog(title, body, label, submit) {
+    submitDialog = submit;
+    dialog.innerHTML = `<form class="home-dialog-form">
+            <h2 id="home-action-title">${title}</h2>${body}
+            <p class="home-action-message" data-action-message role="status"></p>
+            <div class="home-inline home-dialog-foot"><button type="button" class="${outline}" data-action-cancel>Скасувати</button>
+            <button type="submit" class="${tonal}">${label}</button></div></form>`;
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector('input:not([type="radio"]):not([type="hidden"]), textarea')?.focus();
+  }
+  dialog.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const submit = submitDialog;
+    if (!submit || !(event.target instanceof HTMLFormElement)) return;
+    const values = new FormData(event.target);
+    void run(() => submit(values));
+  });
+  dialog.addEventListener("click", (event) => {
+    if (!pending && event.target?.closest("[data-action-cancel]")) dialog.close();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (pending) event.preventDefault();
+  });
+  dialog.addEventListener("close", () => {
+    if (dialog.open) return;
+    submitDialog = null;
+    dialog.replaceChildren();
+  });
+  function viewChanged() {
+    onViewChanged();
+  }
+  function rejectCredentials() {
+    credentials = null;
+    tickets = null;
+    viewChanged();
+    throw new Error("Підтвердьте персональний PIN диспетчера.");
+  }
+  function ticketList(auth) {
+    return rpc("list_dashboard_tickets", auth);
+  }
+  async function showTickets(create) {
+    if (pending) return;
+    if (credentials && tickets !== null) {
+      if (create) openTicket();
+      return;
+    }
+    await run(async (current) => {
+      const staff = await rpc("list_osbb_staff", {});
+      if (!current()) return;
+      const operators = (staff ?? []).filter((person) => OPERATOR_ROLES.includes(person.role));
+      if (!operators.length) throw new Error("Немає доступних облікових записів диспетчера.");
+      setMessage("");
+      const existing = document.defaultView ? loadStoredStaffSession(document.defaultView.sessionStorage) : null;
+      const preferred = operators.find((person) => person.id === existing?.id) ?? operators[0];
+      const accounts = operators.length === 1 ? `<p class="home-muted">${escapeHtml(preferred.full_name)}</p><input type="hidden" name="operator" value="${escapeHtml(preferred.id)}">` : `<fieldset class="home-options"><legend>Обліковий запис</legend>${operators.map((person) => radio("operator", person.id, person.full_name, person.id === preferred.id)).join("")}</fieldset>`;
+      openDialog("Доступ до заявок", accounts + '<label class="home-field">Персональний PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required></label>', "Підтвердити", async (values) => {
+        const auth = { p_staff_id: String(values.get("operator")), attempt: String(values.get("pin")) };
+        const list = await ticketList(auth);
+        if (!current()) return;
+        if (!Array.isArray(list)) rejectCredentials();
+        credentials = auth;
+        tickets = list;
+        worksView = "active";
+        viewChanged();
+        if (create) openTicket();
+        else {
+          dialog.close();
+          container.querySelector('[data-works-view="active"]')?.focus();
+        }
+      });
+    });
+  }
+  function openTicket() {
+    openDialog("Нова заявка", `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
+            <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" required></label>
+            <fieldset class="home-options"><legend>Кому передано</legend>${radio("role", "", "Ще не передано", true)}${workerOptions}</fieldset>`, "Зберегти заявку", async (values) => {
+      const auth = credentials;
+      if (!auth) rejectCredentials();
+      const revision = generation;
+      const description = String(values.get("description")).trim();
+      const location = String(values.get("location")).trim();
+      if (!description || !location) throw new Error("Заповніть опис і місце.");
+      const fields = { p_description: description, p_location: location, p_worker_role: values.get("role") || null };
+      const key = JSON.stringify(fields);
+      if (ticketAttempt?.key !== key) ticketAttempt = { key, id: crypto.randomUUID() };
+      const saved = await rpc("create_dashboard_ticket", { ...auth, ...fields, p_id: ticketAttempt.id });
+      if (revision !== generation) return;
+      if (saved !== true) rejectCredentials();
+      const list = await ticketList(auth);
+      if (revision !== generation) return;
+      if (!Array.isArray(list)) rejectCredentials();
+      ticketAttempt = null;
+      tickets = list;
+      worksView = "active";
+      dialog.close();
+      viewChanged();
+      container.querySelector("[data-dashboard-ticket]")?.focus();
+      setMessage("Заявку збережено.");
+    });
+  }
+  async function updateTicket(id, role, starts) {
+    const auth = credentials;
+    if (!auth) rejectCredentials();
+    const revision = generation;
+    const ok = await rpc("update_dashboard_ticket", { ...auth, p_id: id, p_worker_role: role, p_start: starts });
+    if (revision !== generation) return;
+    if (!ok) rejectCredentials();
+    const list = await ticketList(auth);
+    if (revision !== generation) return;
+    if (!Array.isArray(list)) rejectCredentials();
+    tickets = list;
+    if (dialog.open) dialog.close();
+    viewChanged();
+    container.querySelector('[data-works-view="active"]')?.focus();
+    setMessage(starts ? "Заявка в роботі." : "Виконавця призначено.");
+  }
+  function openIssue() {
+    const items = getItems().filter((item) => item.quantity > 0).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "uk"));
+    if (!items.length) {
+      setMessage("На складі немає позицій для видачі.", true);
+      return;
+    }
+    openDialog("Видача зі складу", `<label class="home-field">Знайти товар<input type="search" data-item-search autocomplete="off"></label>
+            <fieldset class="home-options home-item-list"><legend>Товар</legend><div data-item-choices></div></fieldset>
+            <label class="home-field">Кількість<input name="quantity" type="number" inputmode="decimal" min="0.001" step="any" required></label>
+            <label class="home-field">Кому видано<input name="person" maxlength="200" required></label>`, "Видати", async (values) => {
+      const revision = generation;
+      const payload = buildIssuePayload({ itemId: values.get("item"), quantity: values.get("quantity"), person: values.get("person") });
+      if (!payload.ok) throw new Error("Оберіть товар і заповніть кількість та отримувача.");
+      const { itemId, quantity, person } = payload.value;
+      const fields = { p_item_id: itemId, p_qty: quantity, p_person: person };
+      const key = JSON.stringify(fields);
+      if (issueAttempt?.key !== key) issueAttempt = { key, id: crypto.randomUUID() };
+      const result = await client.rpcResult("issue_item", { ...fields, p_client_request_id: issueAttempt.id });
+      if (revision !== generation) return;
+      if (result.error) {
+        if (result.error.message?.includes("insufficient_stock")) throw new Error("Недостатній залишок для видачі.");
+        throw new Error(movementErrorMessage(result.error));
+      }
+      issueAttempt = null;
+      dialog.close();
+      await refresh();
+      if (revision !== generation) return;
+      container.querySelector("[data-dashboard-issue]")?.focus();
+      setMessage("Видачу збережено.");
+    });
+    const search = dialog.querySelector("[data-item-search]");
+    const choices = dialog.querySelector("[data-item-choices]");
+    const filter = () => {
+      const selected = choices.querySelector("input:checked")?.value;
+      const words = search.value.trim().toLocaleLowerCase("uk").split(/\s+/);
+      const matches = items.filter((item) => words.every((word) => (item.name ?? "").toLocaleLowerCase("uk").includes(word)));
+      choices.innerHTML = matches.map((item) => radio("item", String(item.id), `${item.name} · ${item.quantity} ${item.unit ?? ""}`.trimEnd(), String(item.id) === selected)).join("") || '<p class="home-muted">Товарів не знайдено.</p>';
+    };
+    search.addEventListener("input", filter);
+    filter();
+  }
+  container.addEventListener("click", (event) => {
+    const button = event.target?.closest("button");
+    if (!button || pending) return;
+    const { attendanceAction, role, worksView: nextView, ticketAssign, ticketStart, ticketDone } = button.dataset;
+    if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
+      void run(async (current) => {
+        const date = now();
+        if (dateKey(date) !== container.querySelector(".home-wrap")?.dataset.dashboardDate) {
+          await refresh();
+          throw new Error("День змінився. Перевірте табель і повторіть дію.");
+        }
+        const ok = await rpc("mark_dashboard_attendance", {
+          p_month_key: dateKey(date).slice(0, 7),
+          p_day: date.getDate(),
+          p_role: role,
+          p_action: attendanceAction,
+          p_time: clockTime(date)
+        });
+        if (!current()) return;
+        await refresh();
+        if (!current()) return;
+        const next = container.querySelector(`[data-attendance-action][data-role="${role}"]`) ?? container.querySelector("#home-card-attendance [data-dashboard-go]");
+        next?.focus();
+        if (!ok) throw new Error("Відмітку не внесено. Перевірте поточний стан і час у табелі.");
+        setMessage("Відмітку збережено.");
+      });
+    } else if (button.hasAttribute("data-garbage-edit")) {
+      const form = container.querySelector("[data-dashboard-garbage]");
+      if (form) {
+        form.hidden = false;
+        form.querySelector("input")?.focus();
+      }
+    } else if (button.hasAttribute("data-dashboard-issue")) openIssue();
+    else if (button.hasAttribute("data-dashboard-ticket")) void showTickets(true);
+    else if (button.hasAttribute("data-tickets-unlock")) void showTickets(false);
+    else if (nextView === "active" || nextView === "done") {
+      if (nextView === worksView) return;
+      worksView = nextView;
+      viewChanged();
+    } else if (ticketAssign && credentials) {
+      openDialog(
+        "Призначити виконавця",
+        `<fieldset class="home-options"><legend>Кому передати</legend>${workerOptions}</fieldset>`,
+        "Передати",
+        (values) => updateTicket(ticketAssign, String(values.get("role")), false)
+      );
+    } else if (ticketStart && credentials) {
+      void run(() => updateTicket(ticketStart, null, true));
+    } else if (ticketDone && credentials) {
+      const auth = credentials;
+      void run(async (current) => {
+        const ok = await rpc("complete_dashboard_ticket", { ...auth, p_id: ticketDone });
+        if (!current()) return;
+        if (!ok) rejectCredentials();
+        const list = await ticketList(auth);
+        if (!current()) return;
+        if (!Array.isArray(list)) rejectCredentials();
+        tickets = list;
+        await refresh();
+        if (!current()) return;
+        container.querySelector('[data-works-view="active"]')?.focus();
+        setMessage("Заявку перенесено у виконані.");
+      });
+    }
+  });
+  container.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!form.matches("[data-dashboard-garbage]")) return;
+    event.preventDefault();
+    if (pending || !form.reportValidity()) return;
+    const count = Number(new FormData(form).get("bins"));
+    void run(async (current) => {
+      const date = now();
+      if (dateKey(date) !== container.querySelector(".home-wrap")?.dataset.dashboardDate) {
+        await refresh();
+        throw new Error("День змінився. Перевірте дату й повторіть запис.");
+      }
+      const ok = await rpc("save_dashboard_garbage_bins", {
+        p_month_key: getGarbageMonth(),
+        p_day: twoDigits(date.getDate()),
+        p_bins: count,
+        p_time: clockTime(date)
+      });
+      if (!current()) return;
+      if (!ok) throw new Error("Не вдалося зберегти кількість баків.");
+      await refresh();
+      if (!current()) return;
+      container.querySelector("[data-garbage-edit]")?.focus();
+      setMessage("Запис про вивіз сміття збережено.");
+    });
+  });
+  async function reloadTickets() {
+    if (!credentials || pending) return;
+    const revision = generation;
+    const auth = credentials;
+    try {
+      const list = await ticketList(auth);
+      if (revision !== generation || credentials !== auth || pending) return;
+      if (!Array.isArray(list)) rejectCredentials();
+      tickets = list;
+    } catch (error) {
+      if (revision !== generation) return;
+      warn("dashboard tickets refresh failed", error instanceof Error ? error.message : error?.code);
+    }
+  }
+  return {
+    get tickets() {
+      return tickets;
+    },
+    get worksView() {
+      return worksView;
+    },
+    reloadTickets,
+    lock() {
+      generation += 1;
+      credentials = null;
+      tickets = null;
+      worksView = "active";
+      issueAttempt = null;
+      ticketAttempt = null;
+      if (dialog.open) dialog.close();
+      dialog.replaceChildren();
+      viewChanged();
+    }
+  };
+}
+export {
+  bindDashboardActions
+};

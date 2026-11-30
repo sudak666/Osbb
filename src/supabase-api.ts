@@ -188,7 +188,13 @@ export function createSupabaseRestClient(options: SupabaseRestClientOptions = {}
             eq(column: string, value: unknown) { state.filters.push(`${column}=eq.${encodeURIComponent(String(value))}`); return query; },
             gte(column: string, value: unknown) { state.filters.push(`${column}=gte.${encodeURIComponent(String(value))}`); return query; },
             lte(column: string, value: unknown) { state.filters.push(`${column}=lte.${encodeURIComponent(String(value))}`); return query; },
-            order(column: string, settings?: { ascending?: boolean }) { state.filters.push(`order=${column}.${settings?.ascending === false ? 'desc' : 'asc'}`); return query; },
+            order(column: string, settings?: { ascending?: boolean }) {
+                const entry = `${column}.${settings?.ascending === false ? 'desc' : 'asc'}`;
+                const index = state.filters.findIndex(filter => filter.startsWith('order='));
+                if (index === -1) state.filters.push(`order=${entry}`);
+                else state.filters[index] += `,${entry}`;
+                return query;
+            },
             limit(value: number) { state.filters.push(`limit=${value}`); return query; },
             single() { state.isSingle = true; return query; },
             maybeSingle() { state.isSingle = true; state.isMaybeSingle = true; return query; },

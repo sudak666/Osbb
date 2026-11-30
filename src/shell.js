@@ -28,6 +28,7 @@ const shellController = createShellController({
   onLock: () => {
     if (quickNav?.open) quickNav.close();
     report?.close();
+    dashboard?.lock();
     settings.setPopoverOpen(false);
   }
 });
