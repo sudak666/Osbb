@@ -396,6 +396,31 @@
     .home-card { padding: 14px; }
 }
 .home-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 8px; }
+.home-quick-trigger { position: relative; width: var(--app-control-height); padding: 0; justify-content: center; }
+.shell-quick-nav {
+    width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 0; box-sizing: border-box;
+    background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface);
+    border: 1px solid var(--md-sys-color-outline); border-radius: var(--md-sys-shape-corner-extra-large);
+    box-shadow: var(--md-sys-elevation-level3);
+}
+.shell-quick-nav::backdrop { background: var(--md-sys-color-scrim, #000); opacity: .48; }
+.shell-quick-panel { display: grid; gap: 10px; padding: 16px; }
+.shell-quick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shell-quick-head h2 { margin: 0; font-size: var(--app-font-headline); }
+.shell-quick-panel input {
+    width: 100%; box-sizing: border-box; min-height: var(--app-control-height); padding: 0 12px; font: inherit;
+    color: inherit; background: var(--md-sys-color-surface); border: 1px solid var(--md-sys-color-outline);
+    border-radius: var(--md-sys-shape-corner-medium);
+}
+.shell-quick-results { display: grid; gap: 4px; }
+.shell-quick-option {
+    position: relative; display: flex; align-items: center; gap: 12px; min-height: var(--app-control-height); padding: 6px 12px;
+    background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer;
+    border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-medium);
+}
+.shell-quick-option[hidden] { display: none; }
+.shell-quick-option .material-symbols-rounded { color: var(--md-sys-color-primary); }
+.shell-quick-empty { margin: 4px 0; color: var(--md-sys-color-on-surface-variant); }
 .home-export { position: relative; }
 .home-export summary { list-style: none; }
 .home-export summary::-webkit-details-marker { display: none; }

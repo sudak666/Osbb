@@ -23,6 +23,7 @@ function createOsbbGarbageController(options) {
     warn = console.error
   } = options;
   let data = {}, loaded = false, saveTimer = null, saving = null;
+  let loadRevision = 0;
   const monthKey = (year = getMonth().year, month = getMonth().month) => garbageMonthKey(year, month);
   const offlineKey = (year = getMonth().year, month = getMonth().month) => `garbage_${year}_${month}`;
   const migrate = (value) => migrateGarbageData(normalizeGarbageMonth(value));
@@ -141,6 +142,9 @@ function createOsbbGarbageController(options) {
     return merged;
   }
   async function init() {
+    const { year, month } = getMonth();
+    const revision = ++loadRevision;
+    const isCurrent = () => revision === loadRevision && monthKey() === monthKey(year, month);
     setStatus("loading", '<span class="status-label">Завантаження…</span>');
     const offlineMigration = migrate(loadOffline());
     const offline = offlineMigration.data;
@@ -156,18 +160,22 @@ function createOsbbGarbageController(options) {
       return;
     }
     try {
-      const response = await findMonth();
+      const response = await findMonth(year, month);
+      if (!isCurrent()) return;
       const cloudMigration = migrate(response.data?.data);
       data = applyDirtyDays(cloudMigration.data || (response.data ? {} : offline) || {}, offline);
       saveOffline();
       if (cloudMigration.migrated) await saveWholeMonth();
+      if (!isCurrent()) return;
       if (loadDirty().size) await saveCloud();
       else setStatus("ok", '<span class="status-label">Синхронізовано</span>');
     } catch (error) {
+      if (!isCurrent()) return;
       warn("garbage load error:", error);
       data = offline || {};
       setStatus("error", `<span class="status-label">${offline ? "Офлайн" : "Немає даних"}</span>`);
     }
+    if (!isCurrent()) return;
     loaded = true;
     render();
   }

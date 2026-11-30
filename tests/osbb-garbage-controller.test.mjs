@@ -25,6 +25,25 @@ test('garbage controller loads legacy month key and persists established offline
   assert.equal(controller.getData()['08'].types.bins, 2); assert.ok(values.has('garbage_2026_7')); assert.ok(renders() > 0);
 });
 
+test('a late month response cannot overwrite today after switching months', async () => {
+  let month = 6;
+  let releaseJuly;
+  const july = new Promise(resolve => { releaseJuly = resolve; });
+  const { controller, values } = fixture({
+    getMonth: () => ({ year: 2026, month }),
+    fetchMonth: async key => key === '2026-6'
+      ? july
+      : { data: { data: { '04': { time: '06:45', types: { bins: 12 } } } }, error: null },
+  });
+  const older = controller.init();
+  month = 7;
+  await controller.init();
+  releaseJuly({ data: { data: { '04': { time: '08:00', types: { bins: 2 } } } }, error: null });
+  await older;
+  assert.equal(controller.getData()['04'].time, '06:45');
+  assert.equal(JSON.parse(values.get('garbage_2026_7'))['04'].types.bins, 12);
+});
+
 test('garbage controller saves only the changed day instead of the whole month', async () => {
   const { controller, days, saved, values } = fixture(); await controller.init(); controller.updateType('09','bins','3');
   await new Promise(resolve => setImmediate(resolve));

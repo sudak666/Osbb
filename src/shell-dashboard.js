@@ -114,7 +114,7 @@ function renderGarbage(data, monthName) {
   const g = data.value;
   const status = g.recorded ? `<p class="home-status is-ok">${icon("check_circle")}<span>Сьогодні записано${g.time ? ` о ${escapeHtml(g.time)}` : ""}${g.bins ? `: <strong>${g.bins}</strong> ${plural(g.bins, "бак", "баки", "баків")}` : ""}</span></p>` : `<p class="home-status is-warn">${icon("pending")}<span>Сьогодні ще не записано</span></p>`;
   const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${plural(g.monthDays, "день", "дні", "днів")}, ${g.monthBins} ${plural(g.monthBins, "бак", "баки", "баків")}</p>`;
-  return card("garbage", "Вивіз сміття", "delete", status + month, go("garbage", g.recorded ? "Відкрити журнал" : "Записати", g.recorded ? "chevron_right" : "add", g.recorded ? "text" : "tonal"));
+  return card("garbage", "Вивіз сміття", "delete", status + month, go("garbage", g.recorded ? "Запис за сьогодні" : "Записати за сьогодні", g.recorded ? "chevron_right" : "add", g.recorded ? "text" : "tonal", "today"));
 }
 function renderStock(data, monthName) {
   if (data.state !== "ok") return card("stock", "Склад", "inventory_2", data.state === "loading" ? skeleton : failed);
@@ -161,6 +161,7 @@ function renderDashboard(data, now) {
         <header class="home-head">
             <div><p class="home-date">${escapeHtml(formatLongDate(now))}</p><h1>Сьогодні</h1></div>
             <div class="home-head-actions">
+                <button type="button" class="home-btn home-btn--text home-quick-trigger md-state-layer" data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K" aria-label="Перейти до розділу" data-tip="Перейти до розділу (Ctrl+K)">${icon("search")}</button>
                 <button type="button" class="home-btn home-btn--filled md-state-layer" data-dashboard-management-report>${icon("article")}<span>Звіт для керівництва</span></button>
                 <details class="home-export">
                     <summary class="home-btn home-btn--tonal md-state-layer">${icon("summarize")}<span>Експорт Excel</span>${icon("expand_more")}</summary>
