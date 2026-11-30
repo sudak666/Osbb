@@ -179,7 +179,7 @@ const checks = [
   ['src/shell-settings.ts', "win.addEventListener('storage', (event: StorageEvent) => {", 'shell settings stay in sync with the journal header'],
   ['src/osbb-app.js', "if (event.key === 'selected_theme' && event.newValue) changeTheme(event.newValue);", 'journal follows theme changes made in the shell'],
   ['shell', "if (active) button.setAttribute('aria-current', 'page');", 'shell section switch updates aria-current'],
-  ['shell', "{ type: 'osbb:navigate', section }", 'shell drives module sections through postMessage'],
+  ['shell', "postMessage({ type: 'osbb:navigate', ...navigation }", 'shell drives module sections through postMessage'],
   ['osbb/index.html', "if (EARLY_EMBEDDED_SHELL) document.documentElement.classList.add('in-shell');", 'journal hides its own navigation inside the shell'],
   ['sklad/index.html', "document.documentElement.classList.add('in-shell')", 'warehouse hides its own navigation inside the shell'],
   ['osbb/index.html', 'id="desktop-tabs" class="journal-tabs" role="tablist" aria-label="Розділи журналу"', 'journal desktop tabs expose tablist semantics'],

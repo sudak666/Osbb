@@ -35,8 +35,17 @@ function validateCompletedWorkDraft(value) {
   return { value: { id, workDate, workerRole, description, note } };
 }
 function filterCompletedWork(entries, query, role = "all") {
-  const needle = String(query ?? "").trim().toLocaleLowerCase("uk-UA");
-  return entries.filter((entry) => (role === "all" || entry.workerRole === role) && (!needle || `${entry.description} ${entry.note}`.toLocaleLowerCase("uk-UA").includes(needle)));
+  const words = (text) => text.toLocaleLowerCase("uk-UA").split(/[\s,;.:!?()]+/).filter(Boolean);
+  const terms = words(String(query ?? "")).map((text) => ({ text, numeric: /^\d+$/.test(text) }));
+  return entries.filter((entry) => {
+    if (role !== "all" && entry.workerRole !== role) return false;
+    if (!terms.length) return true;
+    const content = words(`${entry.description} ${entry.note}`);
+    return content.some((_, start) => terms.every(({ text, numeric }, offset) => {
+      const word = content[start + offset];
+      return numeric ? word === text : word?.includes(text);
+    }));
+  });
 }
 export {
   COMPLETED_WORK_ROLES,

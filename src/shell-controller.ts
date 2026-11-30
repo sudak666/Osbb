@@ -34,7 +34,7 @@ export interface ShellController {
     lockPress(digit: string | undefined): Promise<void>;
     lockDel(): void;
     switchTab(name: ShellTabName): void;
-    showSection(section: ShellSection, focus?: string): void;
+    showSection(section: ShellSection, focus?: string, query?: string): void;
     getSection(): ShellSection;
 }
 
@@ -49,7 +49,7 @@ export function createShellController(deps: ShellControllerDeps): ShellControlle
     let currentSection: ShellSection = DEFAULT_SECTION;
     const lastModuleSection: Record<ShellTabName, ShellSection> = { journal: defaultSectionFor('journal'), sklad: defaultSectionFor('sklad') };
     const frameReady: Partial<Record<ShellTabName, boolean>> = {};
-    const pendingSection: Partial<Record<ShellTabName, { section: ShellSection; focus?: string }>> = {};
+    const pendingSection: Partial<Record<ShellTabName, { section: ShellSection; focus?: string; query?: string }>> = {};
     const securityEnabled = (key: string): boolean => win.localStorage?.getItem(key) !== '0';
 
     function requireElement<T extends HTMLElement>(id: string): T {
@@ -167,20 +167,23 @@ export function createShellController(deps: ShellControllerDeps): ShellControlle
     }
 
     /** Перше відкриття вантажить iframe одразу з потрібним розділом; далі — postMessage. */
-    function loadTab(name: ShellTabName, section: ShellSection = lastModuleSection[name], focus?: string): void {
+    function loadTab(name: ShellTabName, section: ShellSection = lastModuleSection[name], focus?: string, query?: string): void {
         const frame = frameFor(name);
         if (!frame) return;
+        const navigation = { section, ...(focus ? { focus } : {}), ...(query ? { query } : {}) };
         if (!store.isTabLoaded(name)) {
+            const urlFocus = query ? undefined : focus;
+            if (query) pendingSection[name] = navigation;
             const params = [
-                section === defaultSectionFor(name) && !focus ? '' : `&section=${encodeURIComponent(section)}`,
-                focus ? `&focus=${encodeURIComponent(focus)}` : '',
+                section === defaultSectionFor(name) && !urlFocus ? '' : `&section=${encodeURIComponent(section)}`,
+                urlFocus ? `&focus=${encodeURIComponent(urlFocus)}` : '',
             ].join('');
             frame.src = `${TAB_SRC[name]}${params}`;
             store.markTabLoaded(name);
             return;
         }
-        if (!frameReady[name]) { pendingSection[name] = { section, focus }; return; }
-        frame.contentWindow?.postMessage(focus ? { type: 'osbb:navigate', section, focus } : { type: 'osbb:navigate', section }, win.location.origin);
+        if (!frameReady[name]) { pendingSection[name] = navigation; return; }
+        frame.contentWindow?.postMessage({ type: 'osbb:navigate', ...navigation }, win.location.origin);
     }
 
     function lockShellNow(): void {
@@ -313,9 +316,11 @@ export function createShellController(deps: ShellControllerDeps): ShellControlle
         doc.querySelectorAll<HTMLElement>('[data-shell-more]').forEach((button) => button.classList.toggle('active', inMore));
     }
 
-    function showSection(section: ShellSection, focus?: string): void {
+    function showSection(section: ShellSection, focus?: string, query?: string): void {
         if (!isShellSection(section)) return;
-        const target = isSectionFocus(section, focus) ? focus : undefined;
+        let target = isSectionFocus(section, focus) ? focus : undefined;
+        const search = target === 'search' ? query?.trim().slice(0, 160) : undefined;
+        if (target === 'search' && !search) target = undefined;
         const module = sectionModule(section);
         currentSection = section;
         rememberSection(section);
@@ -325,7 +330,7 @@ export function createShellController(deps: ShellControllerDeps): ShellControlle
         doc.querySelectorAll('#shell-frames iframe').forEach(f => f.classList.remove('active'));
         if (module) {
             lastModuleSection[module] = section;
-            loadTab(module, section, target);
+            loadTab(module, section, target, search);
             frameFor(module)?.classList.add('active');
         }
         syncModuleLoader(false);

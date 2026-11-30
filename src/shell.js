@@ -31,7 +31,7 @@ const shellController = createShellController({
     settings.setPopoverOpen(false);
   }
 });
-if (quickNav) bindShellQuickNav(quickNav, (section, focus) => shellController.showSection(section, focus));
+if (quickNav) bindShellQuickNav(quickNav, shellController.showSection);
 const homeContainer = document.getElementById("shell-home");
 if (homeContainer) {
   dashboard = createShellDashboard({

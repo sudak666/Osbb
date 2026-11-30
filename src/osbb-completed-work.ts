@@ -23,4 +23,16 @@ export function validateCompletedWorkDraft(value:CompletedWorkDraft):{error:stri
     const description=String(value?.description??'').trim(),note=String(value?.note??'').trim();if(!workDate)return{error:'Оберіть дату роботи'};if(!workerRole)return{error:'Оберіть виконавця'};if(!description)return{error:'Опишіть виконану роботу'};if(description.length>1000)return{error:'Опис має бути до 1000 символів'};if(note.length>500)return{error:'Примітка має бути до 500 символів'};
     const id=value?.id==null||value.id===''?null:typeof value.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.id)?value.id:undefined;if(id===undefined)return{error:'Некоректний ідентифікатор запису'};return{value:{id,workDate,workerRole,description,note}};
 }
-export function filterCompletedWork(entries:CompletedWorkEntry[],query:unknown,role='all'):CompletedWorkEntry[]{const needle=String(query??'').trim().toLocaleLowerCase('uk-UA');return entries.filter(entry=>(role==='all'||entry.workerRole===role)&&(!needle||`${entry.description} ${entry.note}`.toLocaleLowerCase('uk-UA').includes(needle)));}
+export function filterCompletedWork(entries: CompletedWorkEntry[], query: unknown, role = 'all'): CompletedWorkEntry[] {
+    const words = (text: string) => text.toLocaleLowerCase('uk-UA').split(/[\s,;.:!?()]+/).filter(Boolean);
+    const terms = words(String(query ?? '')).map((text) => ({ text, numeric: /^\d+$/.test(text) }));
+    return entries.filter((entry) => {
+        if (role !== 'all' && entry.workerRole !== role) return false;
+        if (!terms.length) return true;
+        const content = words(`${entry.description} ${entry.note}`);
+        return content.some((_, start) => terms.every(({ text, numeric }, offset) => {
+            const word = content[start + offset];
+            return numeric ? word === text : word?.includes(text);
+        }));
+    });
+}

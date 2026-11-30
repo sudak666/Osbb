@@ -4,12 +4,15 @@ function bindShellQuickNav(dialog, navigate) {
   const doc = dialog.ownerDocument;
   const input = dialog.querySelector("[data-quick-nav-query]");
   const list = dialog.querySelector("[data-quick-nav-results]");
-  const empty = dialog.querySelector("[data-quick-nav-empty]");
   const entries = [
     ...Object.keys(SHELL_SECTIONS).filter(isShellSection).map((section) => ({ section, ...SHELL_SECTIONS[section] })),
     { section: "completed-work", label: "Журнал ліфтера", icon: "elevator", focus: "elevator" }
   ];
-  const buttons = entries.map(({ section, label, icon, focus }) => {
+  const searches = [
+    { section: "items", label: "Шукати в товарах", icon: "inventory_2", focus: "search" },
+    { section: "completed-work", label: "Шукати в роботах за вибраний місяць", icon: "task_alt", focus: "search" }
+  ];
+  const buttons = [...entries, ...searches].map(({ section, label, icon, focus }) => {
     const button = doc.createElement("button");
     button.type = "button";
     button.className = "shell-quick-option md-state-layer";
@@ -20,19 +23,21 @@ function bindShellQuickNav(dialog, navigate) {
     button.append(glyph, label);
     button.addEventListener("click", () => {
       dialog.close();
-      navigate(section, focus);
+      navigate(section, focus, focus === "search" ? input.value.trim() : void 0);
     });
     return button;
   });
   list.append(...buttons);
   function filter() {
-    const terms = input.value.trim().toLocaleLowerCase("uk-UA").split(/\s+/);
-    buttons.forEach((button, index) => {
-      const { section, label } = entries[index];
+    const query = input.value.trim().toLocaleLowerCase("uk-UA");
+    const terms = query.split(/\s+/);
+    entries.forEach(({ section, label }, index) => {
       const text = (label + (SHELL_SECTIONS[section].module === "sklad" ? " склад" : "")).toLocaleLowerCase("uk-UA");
-      button.hidden = !terms.every((term) => text.includes(term));
+      buttons[index].hidden = !terms.every((term) => text.includes(term));
     });
-    empty.hidden = buttons.some((button) => !button.hidden);
+    searches.forEach((_, index) => {
+      buttons[entries.length + index].hidden = !query;
+    });
   }
   function open() {
     const main = doc.getElementById("shell-main");
