@@ -2,6 +2,7 @@ import { escapeHtml } from './app-security.ts';
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth } from './osbb-attendance.ts';
 import type { ElevatorEntry } from './osbb-elevator.ts';
 import { garbageBins, normalizeGarbageMonth } from './osbb-garbage.ts';
+import { plural } from './uk-plural.ts';
 import { isLowStock } from './sklad-purchasing.ts';
 
 // Звіт для керівництва (листопад 2026): гарна сторінка А4 за день, тиждень чи місяць,
@@ -186,12 +187,6 @@ const money = (v: number) => `${Math.round(v).toLocaleString('uk-UA').replace(/\
 const shortDate = (d: Date) => `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
 const isoToDate = (iso: string) => new Date(`${iso}T12:00:00`);
 const hoursText = (h: number) => formatAttendanceDuration(h);
-const plural = (n: number, one: string, few: string, many: string) => {
-    const mod10 = n % 10, mod100 = n % 100;
-    if (mod10 === 1 && mod100 !== 11) return one;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-    return many;
-};
 
 function kpi(value: string, label: string): string {
     return `<div class="rpt-kpi"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></div>`;

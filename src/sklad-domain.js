@@ -1,4 +1,5 @@
 // Згенеровано з src/sklad-domain.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
+import { isLowStock } from "./sklad-purchasing.js";
 import { itemPriceValue } from "./sklad-pricing.js";
 function normalizeSearchText(value) {
   return String(value ?? "").toLocaleLowerCase("uk-UA").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
@@ -34,6 +35,8 @@ function filterSkladItems(items, options = {}) {
   return items.filter((item) => {
     const quantity = Number(item.quantity);
     if (options.category && item.category !== options.category) return false;
+    if (options.stock === "running-low" && !(quantity > 0 && isLowStock(item))) return false;
+    if (options.stock === "out-of-stock" && (quantity > 0 || isInternalItem(item))) return false;
     if (options.stock === "zero" && quantity !== 0) return false;
     if (options.stock === "low" && !(quantity > 0 && quantity <= 3)) return false;
     if (options.stock === "ok" && quantity <= 3) return false;

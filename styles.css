@@ -145,7 +145,7 @@
     }
     .shell-more-panel .shell-switch-row { min-height: 52px; }
     .shell-switch-row .shell-nav-icon { color: var(--md-sys-color-on-surface-variant, #44474e); }
-    .shell-switch-row .shell-nav-label { flex: 1 1 auto; min-width: 0; }
+    .shell-switch-row .shell-nav-label { flex: 1 1 auto; min-width: 0; white-space: normal; }
     .shell-switch-row input { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
     .shell-switch-row.is-disabled { opacity: .5; cursor: default; }
     .shell-switch-row:focus-within { outline: 2px solid var(--md-sys-color-primary, #1f7a3d); outline-offset: -2px; }
@@ -304,7 +304,7 @@
         .shell-nav-item .shell-nav-icon { width: 56px; height: 30px; border-radius: var(--md-sys-shape-corner-full, 999px); }
         .shell-nav-item.active { background: transparent; color: var(--md-sys-color-on-surface, #1c1b1f); }
         .shell-nav-item.active .shell-nav-icon { background: var(--md-sys-color-secondary-container, #d4e8d1); color: var(--md-sys-color-on-secondary-container, #0f1f11); }
-        .shell-nav-label { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .shell-nav-item .shell-nav-label { max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         /* У вузькій рейці — коротка назва; повна лишається для читачів екрана. */
         .shell-nav-label[data-short] { font-size: 0; }
         .shell-nav-label[data-short]::after { content: attr(data-short); content: attr(data-short) / ""; font-size: var(--app-font-xs); }
@@ -374,7 +374,8 @@
 .home-muted { margin: 0; color: var(--md-sys-color-on-surface-variant, #44474e); font-size: var(--app-font-sm); line-height: 1.45; }
 .home-subhead { margin: 4px 0 0; font-size: var(--app-font-xs); font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--md-sys-color-on-surface-variant, #44474e); }
 .home-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.home-metric { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--md-sys-color-outline-variant, rgba(60, 60, 67, .2)); border-radius: var(--app-radius-tile); }
+.home-metric { position: relative; cursor: pointer; background: transparent; color: inherit; font: inherit; text-align: start; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--md-sys-color-outline-variant, rgba(60, 60, 67, .2)); border-radius: var(--app-radius-tile); }
+.home-metric:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
 .home-metric strong { font-size: var(--app-font-headline); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .home-metric span { color: var(--md-sys-color-on-surface-variant, #44474e); font-size: var(--app-font-sm); }
 .home-metric.is-warn strong { color: var(--md-sys-color-error, #b3261e); }

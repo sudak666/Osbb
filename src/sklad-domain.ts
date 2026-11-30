@@ -1,4 +1,5 @@
 import type { PublicTableRow } from './database.types.ts';
+import { isLowStock } from './sklad-purchasing.ts';
 import { itemPriceValue } from './sklad-pricing.ts';
 
 export type InventoryItem = Pick<PublicTableRow<'inventory_items'>,
@@ -20,7 +21,7 @@ export interface InventoryFilterOptions {
     onlyInternal?: boolean;
 }
 
-export type StockFilter = '' | 'all' | 'zero' | 'low' | 'ok';
+export type StockFilter = '' | 'all' | 'zero' | 'low' | 'ok' | 'running-low' | 'out-of-stock';
 export type ValueStockFilter = 'all' | 'positive' | 'low' | 'zero' | 'normal';
 export type InternalFilter = 'all' | 'balance' | 'internal';
 export type PriceFilter = 'all' | 'priced' | 'unpriced';
@@ -101,6 +102,8 @@ export function filterSkladItems<T extends InventoryItem>(
     return items.filter((item) => {
         const quantity = Number(item.quantity);
         if (options.category && item.category !== options.category) return false;
+        if (options.stock === 'running-low' && !(quantity > 0 && isLowStock(item))) return false;
+        if (options.stock === 'out-of-stock' && (quantity > 0 || isInternalItem(item))) return false;
         if (options.stock === 'zero' && quantity !== 0) return false;
         if (options.stock === 'low' && !(quantity > 0 && quantity <= 3)) return false;
         if (options.stock === 'ok' && quantity <= 3) return false;
