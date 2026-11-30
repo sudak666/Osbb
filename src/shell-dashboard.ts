@@ -60,7 +60,7 @@ export function garbageToday(monthData: unknown, day: number): GarbageTodaySumma
 }
 
 export interface StockItemLike { id: number | string; name?: string; quantity: number; unit?: string | null; price_unit?: number | null; is_internal?: boolean | null; min_quantity?: number | null }
-export interface StockLogLike { item_id: number | string | null; item_name?: string; quantity: number; issued_to?: string | null; issued_at?: string | null }
+export interface StockLogLike { item_id: number | string | null; item_name?: string; unit?: string | null; quantity: number; issued_to?: string | null; issued_at?: string | null }
 /** outOfStock — залишок 0; low — ще є, але закінчується (за мінімумом або ≤ 3, див. isLowStock). */
 export interface StockSummary { available: number; outOfStock: number; low: number; value: number; monthIssues: number; monthSpend: number }
 
@@ -177,9 +177,14 @@ function renderStock(data: DashboardData['stock'], monthName: string): string {
         <button type="button" class="home-metric md-state-layer${s.outOfStock ? ' is-warn' : ''}" data-dashboard-go="items" data-dashboard-focus="out-of-stock"><strong>${s.outOfStock}</strong><span>закінчились</span></button>
     </div>
     <p class="home-muted">Загальна вартість залишків ≈ <strong>${formatMoney(s.value)}</strong>. За ${monthName} видано ${s.monthIssues} ${s.monthIssues === 1 ? 'раз' : 'разів'}${s.monthSpend ? ` на ≈ ${formatMoney(s.monthSpend)}` : ''}.</p>`;
-    const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((log) => `
-        <li class="home-row"><span class="home-row-main"><strong>${escapeHtml(log.item_name || '—')}</strong><small>${escapeHtml(formatShortDate(log.issued_at))}${log.issued_to ? ` · ${escapeHtml(log.issued_to)}` : ''}</small></span>
-        <span class="home-qty">−${escapeHtml(String(log.quantity))}</span></li>`).join('')}</ul>` : '<p class="home-muted">Видач ще не було.</p>';
+    const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((log) => {
+        const recipient = log.issued_to?.trim() ?? '';
+        const recipientLabel = recipient.slice(0, 1).toLocaleUpperCase('uk-UA') + recipient.slice(1);
+        const unit = log.unit?.trim();
+        const quantityLabel = unit ? `${log.quantity} ${unit}` : String(log.quantity);
+        return `<li class="home-row"><span class="home-row-main"><strong>${escapeHtml(log.item_name || '—')}</strong><small>${escapeHtml(formatShortDate(log.issued_at))}${recipientLabel ? ` · ${escapeHtml(recipientLabel)}` : ''}</small></span>
+            <span class="home-qty">−${escapeHtml(quantityLabel)}</span></li>`;
+    }).join('')}</ul>` : '<p class="home-muted">Видач ще не було.</p>';
     return card('stock', 'Склад', 'inventory_2', metrics + '<h3 class="home-subhead">Останні видачі</h3>' + list, go('items', 'Відкрити склад', 'chevron_right', 'text'));
 }
 
@@ -205,13 +210,20 @@ function renderElevator(data: Loadable<ElevatorVisit | null>, now: Date): string
 
 export function renderDashboard(data: DashboardData, now: Date): string {
     const monthName = MONTHS_NOMINATIVE[now.getMonth()] ?? '';
+    const reportMonths = [0, -1].map((offset) => {
+        const period = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+        const key = isoDate(period).slice(0, 7);
+        return `<button type="button" class="home-btn home-export-option md-state-layer" data-dashboard-report="${key}">${MONTHS_NOMINATIVE[period.getMonth()]} ${period.getFullYear()}</button>`;
+    }).join('');
     return `<div class="home-wrap">
         <header class="home-head">
             <div><p class="home-date">${escapeHtml(formatLongDate(now))}</p><h1>Сьогодні</h1></div>
             <div class="home-head-actions">
                 <button type="button" class="home-btn home-btn--filled md-state-layer" data-dashboard-management-report>${icon('article')}<span>Звіт для керівництва</span></button>
-                <button type="button" class="home-btn home-btn--tonal md-state-layer" data-dashboard-report="0">${icon('summarize')}<span>Excel за ${escapeHtml(MONTHS_NOMINATIVE[now.getMonth()] ?? '')}</span></button>
-                <button type="button" class="home-btn home-btn--text md-state-layer" data-dashboard-report="-1">Excel за ${escapeHtml(MONTHS_NOMINATIVE[(now.getMonth() + 11) % 12] ?? '')}</button>
+                <details class="home-export">
+                    <summary class="home-btn home-btn--tonal md-state-layer">${icon('summarize')}<span>Експорт Excel</span>${icon('expand_more')}</summary>
+                    <div class="home-export-options">${reportMonths}</div>
+                </details>
                 <button type="button" class="home-btn home-btn--text md-state-layer" data-dashboard-refresh aria-label="Оновити дані">${icon('refresh')}<span>Оновити</span></button>
             </div>
         </header>
@@ -247,13 +259,34 @@ export function createShellDashboard(options: ShellDashboardOptions) {
     const REFRESH_AFTER_MS = 60_000;
     let lastLoaded = 0;
     let loading: Promise<void> | null = null;
+    let exporting = false;
+
+    function closeExport(restoreFocus = false): void {
+        const menu = container.querySelector<HTMLDetailsElement>('.home-export[open]');
+        if (!menu) return;
+        menu.open = false;
+        if (restoreFocus) menu.querySelector('summary')?.focus();
+    }
+
+    container.ownerDocument.addEventListener('click', (event) => {
+        const menu = container.querySelector('.home-export[open]');
+        if (menu && !menu.contains(event.target as Node)) closeExport();
+    });
+    container.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeExport(true);
+    });
 
     container.addEventListener('click', (event) => {
         const target = (event.target as Element | null)?.closest<HTMLElement>('[data-dashboard-go],[data-dashboard-refresh],[data-dashboard-report],[data-dashboard-management-report]');
         if (!target) return;
         if (target.hasAttribute('data-dashboard-management-report')) { options.onOpenReport?.(); return; }
         if (target.hasAttribute('data-dashboard-refresh')) { void refresh(true); return; }
-        if (target.hasAttribute('data-dashboard-report')) { void downloadReport(Number(target.dataset.dashboardReport) || 0, target as HTMLButtonElement); return; }
+        if (target.dataset.dashboardReport) {
+            closeExport(true);
+            const [year, month] = target.dataset.dashboardReport.split('-').map(Number);
+            void downloadReport(year, month - 1);
+            return;
+        }
         const section = target.dataset.dashboardGo as ShellSection | undefined;
         if (section) options.onNavigate(section, target.dataset.dashboardFocus || undefined);
     });
@@ -289,9 +322,14 @@ export function createShellDashboard(options: ShellDashboardOptions) {
                     client.from('inventory_logs').select('item_id,quantity').gte('issued_at', monthStart.toISOString()),
                     client.from('inventory_logs').select('item_id,item_name,quantity,issued_to,issued_at').order('issued_at', { ascending: false }).limit(3),
                 ]);
+                const stockItems = unwrap<StockItemLike[]>(items) || [];
+                const unitById = new Map(stockItems.map((item) => [String(item.id), item.unit]));
                 return {
-                    summary: stockSummary(unwrap<StockItemLike[]>(items) || [], unwrap<StockLogLike[]>(monthLogs) || []),
-                    recent: unwrap<StockLogLike[]>(recent) || [],
+                    summary: stockSummary(stockItems, unwrap<StockLogLike[]>(monthLogs) || []),
+                    recent: (unwrap<StockLogLike[]>(recent) || []).map((log) => ({
+                        ...log,
+                        unit: unitById.get(String(log.item_id)),
+                    })),
                 };
             }),
             settle('works', async () => {
@@ -321,14 +359,10 @@ export function createShellDashboard(options: ShellDashboardOptions) {
         status.classList.toggle('is-error', isError);
     }
 
-    /** Місячний звіт Excel: offset 0 — поточний місяць, -1 — попередній. */
-    async function downloadReport(offset: number, button: HTMLButtonElement | null): Promise<void> {
-        const now = clock();
-        const target = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-        const year = target.getFullYear();
-        const month = target.getMonth();
+    async function downloadReport(year: number, month: number): Promise<void> {
+        if (exporting) return;
         const range = monthRange(year, month);
-        if (button) button.disabled = true;
+        exporting = true;
         setReportStatus('Готую звіт…');
         try {
             const garbageRow = async () => {
@@ -364,7 +398,7 @@ export function createShellDashboard(options: ShellDashboardOptions) {
             warn('monthly report failed:', error);
             setReportStatus('Не вдалося підготувати звіт. Перевірте мережу й спробуйте ще раз.', true);
         } finally {
-            if (button) button.disabled = false;
+            exporting = false;
         }
     }
 
