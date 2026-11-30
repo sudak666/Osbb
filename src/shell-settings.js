@@ -2,6 +2,7 @@
 const THEME_KEY = "selected_theme";
 const PIN_KEY = "osbb_pin_enabled";
 const AUTO_LOCK_KEY = "osbb_auto_lock_enabled";
+const SIDEBAR_KEY = "osbb_sidebar_collapsed";
 const normalizeShellTheme = (value) => value === "theme-dark" ? "theme-dark" : "theme-light";
 function createShellSettings(deps) {
   const doc = deps.document;
@@ -60,7 +61,37 @@ function createShellSettings(deps) {
     });
     if (open) el.querySelector("input")?.focus();
   }
+  function bindSidebar() {
+    const main = doc.getElementById("shell-main");
+    const button = doc.querySelector("[data-shell-nav-toggle]");
+    const icon = button?.querySelector(".material-symbols-rounded");
+    if (!main || !button || !icon) return;
+    const applySidebar = (collapsed) => {
+      const action = collapsed ? "Розгорнути бічне меню" : "Згорнути бічне меню";
+      main.classList.toggle("is-sidebar-collapsed", collapsed);
+      button.setAttribute("aria-expanded", String(!collapsed));
+      button.setAttribute("aria-label", action);
+      button.dataset.tip = action;
+      icon.textContent = collapsed ? "menu" : "menu_open";
+    };
+    doc.querySelectorAll("#shell-nav .shell-nav-item").forEach((item) => {
+      const label = item.querySelector(".shell-nav-label")?.textContent?.trim();
+      if (!label) return;
+      item.dataset.tip = label;
+      if (!item.hasAttribute("aria-label")) item.setAttribute("aria-label", label);
+    });
+    button.addEventListener("click", () => {
+      const collapsed = !main.classList.contains("is-sidebar-collapsed");
+      applySidebar(collapsed);
+      write(SIDEBAR_KEY, collapsed ? "1" : "0");
+    });
+    win.addEventListener("storage", (event) => {
+      if (event.key === SIDEBAR_KEY || event.key === null) applySidebar(read(SIDEBAR_KEY) === "1");
+    });
+    applySidebar(read(SIDEBAR_KEY) === "1");
+  }
   function bind() {
+    bindSidebar();
     doc.querySelectorAll("[data-shell-theme]").forEach((input) => {
       input.addEventListener("change", () => {
         const theme = applyTheme(input.checked ? "theme-dark" : "theme-light");

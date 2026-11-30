@@ -77,9 +77,14 @@
 
 <div id="shell-main">
     <nav id="shell-nav" class="shell-nav" aria-label="Розділи застосунку">
-        <div class="shell-brand" aria-label="ОСББ Микитська Слобода">
-            <span class="material-symbols-rounded shell-brand-icon" aria-hidden="true">apartment</span>
-            <span class="shell-brand-copy"><strong>Микитська Слобода</strong><small>Керування ОСББ</small></span>
+        <div class="shell-nav-head">
+            <div class="shell-brand" aria-label="ОСББ Микитська Слобода">
+                <span class="material-symbols-rounded shell-brand-icon" aria-hidden="true">apartment</span>
+                <span class="shell-brand-copy"><strong>Микитська Слобода</strong><small>Керування ОСББ</small></span>
+            </div>
+            <button type="button" class="shell-nav-toggle md-state-layer" data-shell-nav-toggle data-tip="Згорнути бічне меню" aria-label="Згорнути бічне меню" aria-expanded="true" aria-controls="shell-nav">
+                <span class="material-symbols-rounded" aria-hidden="true">menu_open</span>
+            </button>
         </div>
         <div class="shell-nav-list">
             <button type="button" class="shell-nav-item md-state-layer" data-shell-section="home">
