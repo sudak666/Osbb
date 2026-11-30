@@ -2,6 +2,7 @@
 import { escapeHtml } from "./app-security.js";
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth } from "./osbb-attendance.js";
 import { garbageBins, normalizeGarbageMonth } from "./osbb-garbage.js";
+import { plural } from "./uk-plural.js";
 import { isLowStock } from "./sklad-purchasing.js";
 const REPORT_SECTIONS = [
   { id: "attendance", label: "Табель" },
@@ -130,12 +131,6 @@ const money = (v) => `${Math.round(v).toLocaleString("uk-UA").replace(/\s/g, " 
 const shortDate = (d) => `${d.getDate()} ${MONTHS_GEN[d.getMonth()]}`;
 const isoToDate = (iso) => /* @__PURE__ */ new Date(`${iso}T12:00:00`);
 const hoursText = (h) => formatAttendanceDuration(h);
-const plural = (n, one, few, many) => {
-  const mod10 = n % 10, mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-  return many;
-};
 function kpi(value, label) {
   return `<div class="rpt-kpi"><strong>${escapeHtml(value)}</strong><span>${escapeHtml(label)}</span></div>`;
 }

@@ -1,4 +1,5 @@
 // Згенеровано з src/shell-dashboard.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
+import { plural } from "./uk-plural.js";
 import { escapeHtml } from "./app-security.js";
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth } from "./osbb-attendance.js";
 import { elevatorEntriesFromResponse } from "./osbb-elevator.js";
@@ -111,19 +112,19 @@ function renderAttendance(data) {
 function renderGarbage(data, monthName) {
   if (data.state !== "ok") return card("garbage", "Вивіз сміття", "delete", data.state === "loading" ? skeleton : failed);
   const g = data.value;
-  const status = g.recorded ? `<p class="home-status is-ok">${icon("check_circle")}<span>Сьогодні записано${g.time ? ` о ${escapeHtml(g.time)}` : ""}${g.bins ? `: <strong>${g.bins}</strong> ${g.bins === 1 ? "бак" : g.bins < 5 ? "баки" : "баків"}` : ""}</span></p>` : `<p class="home-status is-warn">${icon("pending")}<span>Сьогодні ще не записано</span></p>`;
-  const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${g.monthDays === 1 ? "день" : g.monthDays < 5 && g.monthDays > 0 ? "дні" : "днів"}, ${g.monthBins} баків</p>`;
+  const status = g.recorded ? `<p class="home-status is-ok">${icon("check_circle")}<span>Сьогодні записано${g.time ? ` о ${escapeHtml(g.time)}` : ""}${g.bins ? `: <strong>${g.bins}</strong> ${plural(g.bins, "бак", "баки", "баків")}` : ""}</span></p>` : `<p class="home-status is-warn">${icon("pending")}<span>Сьогодні ще не записано</span></p>`;
+  const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${plural(g.monthDays, "день", "дні", "днів")}, ${g.monthBins} ${plural(g.monthBins, "бак", "баки", "баків")}</p>`;
   return card("garbage", "Вивіз сміття", "delete", status + month, go("garbage", g.recorded ? "Відкрити журнал" : "Записати", g.recorded ? "chevron_right" : "add", g.recorded ? "text" : "tonal"));
 }
 function renderStock(data, monthName) {
   if (data.state !== "ok") return card("stock", "Склад", "inventory_2", data.state === "loading" ? skeleton : failed);
   const { summary: s, recent } = data.value;
   const metrics = `<div class="home-metrics">
-        <div class="home-metric"><strong>${s.available}</strong><span>у наявності</span></div>
-        <div class="home-metric${s.outOfStock ? " is-warn" : ""}"><strong>${s.outOfStock}</strong><span>закінчились</span></div>
-        <div class="home-metric"><strong>${s.low}</strong><span>закінчуються</span></div>
+        <button type="button" class="home-metric md-state-layer" data-dashboard-go="items" data-dashboard-focus="available"><strong>${s.available}</strong><span>у наявності</span></button>
+        <button type="button" class="home-metric md-state-layer" data-dashboard-go="items" data-dashboard-focus="running-low"><strong>${s.low}</strong><span>з них закінчуються</span></button>
+        <button type="button" class="home-metric md-state-layer${s.outOfStock ? " is-warn" : ""}" data-dashboard-go="items" data-dashboard-focus="out-of-stock"><strong>${s.outOfStock}</strong><span>закінчились</span></button>
     </div>
-    <p class="home-muted">Вартість залишків ≈ <strong>${formatMoney(s.value)}</strong>. За ${monthName} видано ${s.monthIssues} ${s.monthIssues === 1 ? "раз" : "разів"}${s.monthSpend ? ` на ≈ ${formatMoney(s.monthSpend)}` : ""}.</p>`;
+    <p class="home-muted">Загальна вартість залишків ≈ <strong>${formatMoney(s.value)}</strong>. За ${monthName} видано ${s.monthIssues} ${s.monthIssues === 1 ? "раз" : "разів"}${s.monthSpend ? ` на ≈ ${formatMoney(s.monthSpend)}` : ""}.</p>`;
   const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((log) => `
         <li class="home-row"><span class="home-row-main"><strong>${escapeHtml(log.item_name || "—")}</strong><small>${escapeHtml(formatShortDate(log.issued_at))}${log.issued_to ? ` · ${escapeHtml(log.issued_to)}` : ""}</small></span>
         <span class="home-qty">−${escapeHtml(String(log.quantity))}</span></li>`).join("")}</ul>` : '<p class="home-muted">Видач ще не було.</p>';

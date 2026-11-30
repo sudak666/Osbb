@@ -242,8 +242,14 @@ function notifyShellSection(page){
 }
 window.addEventListener('message',event=>{
   if(event.origin!==window.location.origin||event.source!==window.parent) return;
-  if(event.data?.type==='osbb:navigate'&&SKLAD_SHELL_PAGES.includes(event.data.section)) nav(event.data.section,null);
+  if(event.data?.type==='osbb:navigate'&&SKLAD_SHELL_PAGES.includes(event.data.section)) navigateFromShell(event.data.section,event.data.focus);
 });
+function navigateFromShell(section,focus){
+  nav(section,null);
+  if(section==='items' && ['available','running-low','out-of-stock'].includes(focus)){
+    resetItemFilters(focus);
+  }
+}
 function goReceipts(){nav('receipts',null);}
 
 // ===== STAT CARD FILTER =====
@@ -313,10 +319,10 @@ function toggleOnlyInternal(btn){
   }
   renderItems();
 }
-function resetItemFilters(){
+function resetItemFilters(focus){
   curCat='';
-  stockFilter='';
-  inStockOnly=false;
+  stockFilter=focus==='running-low'||focus==='out-of-stock'?focus:'';
+  inStockOnly=focus==='available';
   hideInternal=false;
   onlyInternal=false;
   const search=document.getElementById('searchInp');
@@ -331,11 +337,11 @@ function resetItemFilters(){
     b.setAttribute('aria-pressed',String(active));
   });
   const inStock=document.getElementById('inStockPill');
-  setFilterPillState(inStock,false);
+  setFilterPillState(inStock,inStockOnly);
   resetInternalPill('hideInternalPill');
   resetInternalPill('onlyInternalPill');
   renderItems();
-  toast('Фільтри скинуто','info');
+  if(!focus) toast('Фільтри скинуто','info');
 }
 
 // Позначає/знімає позначку "внутрішнє використання" (хознужди) для товару.
@@ -392,7 +398,7 @@ function bindSkladStaticControls(){
     'export-excel':exportExcel,
     'export-purchase':exportPurchaseList,
     'refresh':refreshAll,
-    'reset-item-filters':resetItemFilters,
+    'reset-item-filters':()=>resetItemFilters(),
     'refill-submit':(button)=>doRefill(button),
     'add-new-submit':(button)=>doAddNew(button),
     'barcode-add-open':openBarcodeAddScanner,
@@ -582,9 +588,10 @@ function bindPhotoCurrentActions(){
 function updateItemsResultSummary(count,total,query){
   const el=document.getElementById('itemsResultSummary');
   if(!el) return;
+  const stockLabel={'running-low':'закінчуються','out-of-stock':'нульовий залишок'}[stockFilter];
   const activeFilters=[
     curCat,
-    stockFilter&&stockFilter!=='all'?'залишок':'',
+    stockFilter&&stockFilter!=='all'?(stockLabel||'залишок'):'',
     inStockOnly?'в наявності':'',
     hideInternal?'без внутрішніх':'',
     onlyInternal?'тільки внутрішні':'',
@@ -1570,8 +1577,9 @@ bindPhotoCurrentActions();
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',bindSkladStaticControls,{once:true});
 else bindSkladStaticControls();
 {
-  const urlSection=new URLSearchParams(window.location.search).get('section');
-  if(SKLAD_SHELL_PAGES.includes(urlSection)&&urlSection!=='items') nav(urlSection,null);
+  const params=new URLSearchParams(window.location.search);
+  const section=params.get('section');
+  if(SKLAD_SHELL_PAGES.includes(section)) navigateFromShell(section,params.get('focus'));
 }
 initPullToRefresh();
 setRefreshStatus('syncing','Завантаження…');

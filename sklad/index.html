@@ -171,7 +171,7 @@ window.addEventListener('message',event=>{
     <div class="g4 items-metrics insight-grid inventory-summary" aria-label="Підсумок складських запасів">
       <article class="stat-card summary-card sc-green"><span class="big" id="st-available">—</span><span class="lbl"><span class="ms ic-13-2" aria-hidden="true">check_circle</span> Найменувань у наявності</span></article>
       <article class="stat-card summary-card sc-purple"><span class="big" id="st-units">—</span><span class="lbl"><span class="ms ic-13-2" aria-hidden="true">deployed_code</span> <span id="st-units-label">Мало або немає</span></span></article>
-      <article class="stat-card summary-card sc-orange"><span class="big summary-money" id="st-value">—</span><span class="lbl"><span class="ms ic-13-2" aria-hidden="true">payments</span> Орієнтовна вартість</span></article>
+      <article class="stat-card summary-card sc-orange"><span class="big summary-money" id="st-value">—</span><span class="lbl"><span class="ms ic-13-2" aria-hidden="true">payments</span> Загальна вартість залишків (оцінка)</span></article>
     </div>
     <div class="items-filter-bar">
       <div class="items-filter-primary-row">
@@ -420,7 +420,7 @@ window.addEventListener('message',event=>{
         </div>
         <div>
           <div id="bal-value" class="stats-metric-value is-green">—</div>
-          <div class="stats-metric-label"><span class="ms" aria-hidden="true">payments</span> орієнтовна вартість залишку</div>
+          <div class="stats-metric-label"><span class="ms" aria-hidden="true">payments</span> вартість залишків без внутрішніх товарів (оцінка)</div>
         </div>
         <div id="bal-filtered-block">
           <div id="bal-filtered-value" class="stats-metric-value is-green">—</div>
