@@ -83,8 +83,7 @@ export function createShellSettings(deps: ShellSettingsDeps): ShellSettings {
     function bindSidebar(): void {
         const main = doc.getElementById('shell-main');
         const button = doc.querySelector<HTMLButtonElement>('[data-shell-nav-toggle]');
-        const icon = button?.querySelector('.material-symbols-rounded');
-        if (!main || !button || !icon) return;
+        if (!main || !button) return;
 
         const applySidebar = (collapsed: boolean): void => {
             const action = collapsed ? 'Розгорнути бічне меню' : 'Згорнути бічне меню';
@@ -92,7 +91,6 @@ export function createShellSettings(deps: ShellSettingsDeps): ShellSettings {
             button.setAttribute('aria-expanded', String(!collapsed));
             button.setAttribute('aria-label', action);
             button.dataset.tip = action;
-            icon.textContent = collapsed ? 'menu' : 'menu_open';
         };
 
         doc.querySelectorAll<HTMLElement>('#shell-nav .shell-nav-item').forEach((item) => {

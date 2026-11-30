@@ -64,15 +64,13 @@ function createShellSettings(deps) {
   function bindSidebar() {
     const main = doc.getElementById("shell-main");
     const button = doc.querySelector("[data-shell-nav-toggle]");
-    const icon = button?.querySelector(".material-symbols-rounded");
-    if (!main || !button || !icon) return;
+    if (!main || !button) return;
     const applySidebar = (collapsed) => {
       const action = collapsed ? "Розгорнути бічне меню" : "Згорнути бічне меню";
       main.classList.toggle("is-sidebar-collapsed", collapsed);
       button.setAttribute("aria-expanded", String(!collapsed));
       button.setAttribute("aria-label", action);
       button.dataset.tip = action;
-      icon.textContent = collapsed ? "menu" : "menu_open";
     };
     doc.querySelectorAll("#shell-nav .shell-nav-item").forEach((item) => {
       const label = item.querySelector(".shell-nav-label")?.textContent?.trim();
