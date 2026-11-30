@@ -341,9 +341,9 @@ button[disabled]{opacity:.62;cursor:not-allowed;}
 .confirm-actions{display:flex;gap:10px;}
 .confirm-actions .btn{flex:1;justify-content:center;}
 .confirm-actions .ms{font-size:16px;}
-.delete-pin-modal{width:320px;text-align:center;background:var(--md-sys-color-scrim,#1C1C1E);}
-.delete-pin-title{font-size:var(--app-font-lg);font-weight:500;color:var(--md-sys-color-inverse-on-surface,#fff);margin-bottom:4px;letter-spacing:-.3px;}
-.delete-pin-subtitle{font-size:var(--app-font-xs);color:color-mix(in srgb,var(--md-sys-color-inverse-on-surface,#fff) 60%,transparent);margin-bottom:20px;}
+.delete-pin-modal{width:320px;text-align:center;}
+.delete-pin-title{font-size:var(--app-font-lg);font-weight:500;color:var(--md-sys-color-on-surface);margin-bottom:4px;letter-spacing:-.3px;}
+.delete-pin-subtitle{font-size:var(--app-font-xs);color:var(--md-sys-color-on-surface-variant);margin-bottom:20px;}
 .delete-pin-error{min-height:18px;color:var(--md-sys-color-error,#FF6B6B);font-size:var(--app-font-xs);margin-bottom:4px;}
 .pin-key .ms{font-size:20px;}
 .audit-confirm-modal{width:420px;}
@@ -592,7 +592,6 @@ label{display:block;font-size:var(--md-sys-typescale-label-large-size,14px);font
 
 /* TOAST */
 #toast{position:fixed;bottom:24px;right:24px;display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 16px;border-radius:var(--md-sys-shape-corner-small,8px);background:var(--md-sys-color-inverse-surface,#1e293b);color:var(--md-sys-color-inverse-on-surface,#fff);font-size:var(--app-font-md);font-weight:500;z-index:999;transform:translateY(80px);opacity:0;transition:transform var(--md-sys-motion-duration-medium2,.3s) var(--md-sys-motion-easing-emphasized,cubic-bezier(.2,0,0,1)),opacity var(--md-sys-motion-duration-medium2,.3s) ease;pointer-events:none;box-shadow:var(--md-sys-elevation-level3);max-width:340px;}
-.theme-dark #toast,.theme-dark #toast.success,.theme-dark #toast.error,.theme-dark #toast.info{color:var(--md-sys-color-background,#121214);}
 #toast.show{transform:translateY(0);opacity:1;}
 #toast.success,#toast.error,#toast.info{background:var(--md-sys-color-inverse-surface,#1e293b);color:var(--md-sys-color-inverse-on-surface,#fff);}
 #toast.success .ms{color:var(--md-sys-color-primary-fixed-dim,var(--sklad-green));}
