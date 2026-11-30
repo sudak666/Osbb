@@ -1503,8 +1503,13 @@
     }
     function completedWorkRender(entries = completedWorkController.getEntries()) {
         const list = document.getElementById('completed-work-list'); if (!list) return;
-        const filtered = filterCompletedWork(completedWorkMonthEntries(entries), document.getElementById('completed-work-search')?.value, document.getElementById('completed-work-filter')?.value || 'all');
-        if (!filtered.length) { list.innerHTML = '<div class="completed-work-empty"><span class="material-symbols-rounded" aria-hidden="true">task_alt</span><p>За цей місяць записів немає</p></div>'; return; }
+        const monthEntries = completedWorkMonthEntries(entries);
+        const filtered = filterCompletedWork(monthEntries, document.getElementById('completed-work-search')?.value, document.getElementById('completed-work-filter')?.value || 'all');
+        if (!filtered.length) {
+            const message = monthEntries.length ? 'За цими фільтрами робіт не знайдено' : 'За цей місяць записів немає';
+            list.innerHTML = `<div class="completed-work-empty"><span class="material-symbols-rounded" aria-hidden="true">task_alt</span><p>${message}</p></div>`;
+            return;
+        }
         list.innerHTML = filtered.map(entry => `<article class="completed-work-card" data-completed-work-id="${escapeAttr(entry.id)}">
             <div class="completed-work-meta"><strong>${escapeHtml(new Date(`${entry.workDate}T00:00:00`).toLocaleDateString('uk-UA',{day:'2-digit',month:'short'}))}</strong><span>${escapeHtml(completedWorkRoleLabels[entry.workerRole])}</span></div>
             <div class="completed-work-copy"><h3>${escapeHtml(entry.description)}</h3>${entry.note ? `<p>${escapeHtml(entry.note)}</p>` : ''}</div>
@@ -1518,6 +1523,18 @@
         render:completedWorkRender, setStatus:completedWorkStatus, showToast,
     });
     const completedWorkInitTab = () => completedWorkController.load();
+    function openCompletedWorkSearch(query) {
+        const input = document.getElementById('completed-work-search');
+        const role = document.getElementById('completed-work-filter');
+        input.value = query;
+        role.value = 'all';
+        refreshEnhancedSelect(role);
+        completedWorkRender();
+        if (window.frameElement?.classList.contains('active')) {
+            input.focus({ preventScroll: true });
+            input.scrollIntoView({ block: 'center' });
+        }
+    }
     function completedWorkResetForm() {
         document.getElementById('completed-work-form')?.reset();
         document.getElementById('completed-work-id').value = '';
@@ -1625,7 +1642,11 @@
             void openGarbageToday();
             return;
         }
-        requestTab(event.data.section);
+        const { section, focus, query } = event.data;
+        const requested = requestTab(section);
+        if (requested && section === 'completed-work' && focus === 'search' && typeof query === 'string' && query.trim()) {
+            openCompletedWorkSearch(query.trim().slice(0, 160));
+        }
         // «Зміни» спершу питають PIN: повертаємо shell фактичний розділ, щоб меню не підсвічувало чужий.
         notifyShellSection(currentTab);
         if (event.data.focus) setTimeout(() => focusJournalTarget(event.data.focus), 150);

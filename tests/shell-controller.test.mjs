@@ -154,6 +154,25 @@ test('ShellController passes an allowed focus target to the module and drops unk
   assert.deepEqual(messages.at(-1), { type: 'osbb:navigate', section: 'completed-work' });
 });
 
+test('ShellController forwards search to both new and loaded frames without putting it in the URL', () => {
+  globalThis.sessionStorage = memoryStorage();
+  const { controller, doc } = makeController();
+  const frame = doc.getElementById('frame-sklad');
+  const messages = [];
+  frame.contentWindow = { postMessage(message) { messages.push(message); } };
+  controller.bind();
+
+  controller.showSection('items', 'search', 'Кабель & кріплення');
+  assert.equal(frame.src, 'sklad/index.html?embed=1');
+  assert.equal(messages.length, 0);
+  frame.listeners.get('load')();
+  assert.deepEqual(messages.at(-1), { type: 'osbb:navigate', section: 'items', focus: 'search', query: 'Кабель & кріплення' });
+  controller.showSection('items', 'search', 'Лампа');
+  assert.deepEqual(messages.at(-1), { type: 'osbb:navigate', section: 'items', focus: 'search', query: 'Лампа' });
+  controller.showSection('items', 'available', 'Лампа');
+  assert.deepEqual(messages.at(-1), { type: 'osbb:navigate', section: 'items', focus: 'available' });
+});
+
 test('ShellController switchTab reopens the last section of a module and home hides frames', () => {
   globalThis.sessionStorage = memoryStorage();
   const { controller, doc } = makeController();

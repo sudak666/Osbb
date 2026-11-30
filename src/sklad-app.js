@@ -242,12 +242,16 @@ function notifyShellSection(page){
 }
 window.addEventListener('message',event=>{
   if(event.origin!==window.location.origin||event.source!==window.parent) return;
-  if(event.data?.type==='osbb:navigate'&&SKLAD_SHELL_PAGES.includes(event.data.section)) navigateFromShell(event.data.section,event.data.focus);
+  if(event.data?.type==='osbb:navigate'&&SKLAD_SHELL_PAGES.includes(event.data.section)) navigateFromShell(event.data.section,event.data.focus,event.data.query);
 });
-function navigateFromShell(section,focus){
+function navigateFromShell(section,focus,query){
   nav(section,null);
   if(section==='items' && ['available','running-low','out-of-stock'].includes(focus)){
     resetItemFilters(focus);
+  }
+  if(section==='items' && focus==='search' && typeof query==='string' && query.trim()){
+    resetItemFilters(focus,query.trim().slice(0,160));
+    if(window.frameElement?.classList.contains('active')) document.getElementById('searchInp')?.focus();
   }
 }
 function goReceipts(){nav('receipts',null);}
@@ -319,14 +323,14 @@ function toggleOnlyInternal(btn){
   }
   renderItems();
 }
-function resetItemFilters(focus){
+function resetItemFilters(focus,query=''){
   curCat='';
   stockFilter=focus==='running-low'||focus==='out-of-stock'?focus:'';
   inStockOnly=focus==='available';
   hideInternal=false;
   onlyInternal=false;
   const search=document.getElementById('searchInp');
-  if(search) search.value='';
+  if(search) search.value=query;
   document.querySelectorAll('.stat-card').forEach(c=>{
     c.classList.remove('sc-active');
     c.setAttribute('aria-pressed','false');

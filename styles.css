@@ -420,7 +420,6 @@
 }
 .shell-quick-option[hidden] { display: none; }
 .shell-quick-option .material-symbols-rounded { color: var(--md-sys-color-primary); }
-.shell-quick-empty { margin: 4px 0; color: var(--md-sys-color-on-surface-variant); }
 .home-export { position: relative; }
 .home-export summary { list-style: none; }
 .home-export summary::-webkit-details-marker { display: none; }

@@ -219,7 +219,7 @@ export function renderDashboard(data: DashboardData, now: Date): string {
         <header class="home-head">
             <div><p class="home-date">${escapeHtml(formatLongDate(now))}</p><h1>Сьогодні</h1></div>
             <div class="home-head-actions">
-                <button type="button" class="home-btn home-btn--text home-quick-trigger md-state-layer" data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K" aria-label="Перейти до розділу" data-tip="Перейти до розділу (Ctrl+K)">${icon('search')}</button>
+                <button type="button" class="home-btn home-btn--text home-quick-trigger md-state-layer" data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K" aria-label="Швидкий пошук" data-tip="Швидкий пошук (Ctrl+K)">${icon('search')}</button>
                 <button type="button" class="home-btn home-btn--filled md-state-layer" data-dashboard-management-report>${icon('article')}<span>Звіт для керівництва</span></button>
                 <details class="home-export">
                     <summary class="home-btn home-btn--tonal md-state-layer">${icon('summarize')}<span>Експорт Excel</span>${icon('expand_more')}</summary>

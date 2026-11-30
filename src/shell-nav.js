@@ -32,9 +32,9 @@ function isMobilePrimarySection(section) {
   return MOBILE_PRIMARY_SECTIONS.includes(section);
 }
 const SECTION_FOCUS_TARGETS = {
-  "completed-work": ["elevator"],
+  "completed-work": ["elevator", "search"],
   garbage: ["today"],
-  items: ["available", "running-low", "out-of-stock"]
+  items: ["available", "running-low", "out-of-stock", "search"]
 };
 function isSectionFocus(section, focus) {
   return typeof focus === "string" && (SECTION_FOCUS_TARGETS[section] ?? []).includes(focus);

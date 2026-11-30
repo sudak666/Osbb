@@ -58,9 +58,9 @@ export function isMobilePrimarySection(section: ShellSection): boolean {
 
 /** Місця всередині розділу, до яких можна перейти напряму (напр. блок ліфтера у «Виконаних роботах»). */
 const SECTION_FOCUS_TARGETS: Readonly<Partial<Record<ShellSection, readonly string[]>>> = {
-    'completed-work': ['elevator'],
+    'completed-work': ['elevator', 'search'],
     garbage: ['today'],
-    items: ['available', 'running-low', 'out-of-stock'],
+    items: ['available', 'running-low', 'out-of-stock', 'search'],
 };
 
 export function isSectionFocus(section: ShellSection, focus: unknown): focus is string {

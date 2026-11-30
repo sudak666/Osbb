@@ -21,7 +21,7 @@ const shellController = createShellController({
     onSectionShown: (section) => { if (section === 'home') void dashboard?.refresh(); },
     onLock: () => { if (quickNav?.open) quickNav.close(); report?.close(); settings.setPopoverOpen(false); },
 });
-if (quickNav) bindShellQuickNav(quickNav, (section, focus) => shellController.showSection(section, focus));
+if (quickNav) bindShellQuickNav(quickNav, shellController.showSection);
 const homeContainer = document.getElementById('shell-home');
 if (homeContainer) {
     dashboard = createShellDashboard({

@@ -131,23 +131,26 @@ function createShellController(deps) {
     if (module && store.isTabLoaded(module) && !frameReady[module]) deps.moduleLoader?.show(module);
     else deps.moduleLoader?.hide(finished);
   }
-  function loadTab(name, section = lastModuleSection[name], focus) {
+  function loadTab(name, section = lastModuleSection[name], focus, query) {
     const frame = frameFor(name);
     if (!frame) return;
+    const navigation = { section, ...focus ? { focus } : {}, ...query ? { query } : {} };
     if (!store.isTabLoaded(name)) {
+      const urlFocus = query ? void 0 : focus;
+      if (query) pendingSection[name] = navigation;
       const params = [
-        section === defaultSectionFor(name) && !focus ? "" : `&section=${encodeURIComponent(section)}`,
-        focus ? `&focus=${encodeURIComponent(focus)}` : ""
+        section === defaultSectionFor(name) && !urlFocus ? "" : `&section=${encodeURIComponent(section)}`,
+        urlFocus ? `&focus=${encodeURIComponent(urlFocus)}` : ""
       ].join("");
       frame.src = `${TAB_SRC[name]}${params}`;
       store.markTabLoaded(name);
       return;
     }
     if (!frameReady[name]) {
-      pendingSection[name] = { section, focus };
+      pendingSection[name] = navigation;
       return;
     }
-    frame.contentWindow?.postMessage(focus ? { type: "osbb:navigate", section, focus } : { type: "osbb:navigate", section }, win.location.origin);
+    frame.contentWindow?.postMessage({ type: "osbb:navigate", ...navigation }, win.location.origin);
   }
   function lockShellNow() {
     if (!securityEnabled("osbb_pin_enabled")) return;
@@ -269,9 +272,11 @@ function createShellController(deps) {
     const inMore = !isMobilePrimarySection(currentSection);
     doc.querySelectorAll("[data-shell-more]").forEach((button) => button.classList.toggle("active", inMore));
   }
-  function showSection(section, focus) {
+  function showSection(section, focus, query) {
     if (!isShellSection(section)) return;
-    const target = isSectionFocus(section, focus) ? focus : void 0;
+    let target = isSectionFocus(section, focus) ? focus : void 0;
+    const search = target === "search" ? query?.trim().slice(0, 160) : void 0;
+    if (target === "search" && !search) target = void 0;
     const module = sectionModule(section);
     currentSection = section;
     rememberSection(section);
@@ -281,7 +286,7 @@ function createShellController(deps) {
     doc.querySelectorAll("#shell-frames iframe").forEach((f) => f.classList.remove("active"));
     if (module) {
       lastModuleSection[module] = section;
-      loadTab(module, section, target);
+      loadTab(module, section, target, search);
       frameFor(module)?.classList.add("active");
     }
     syncModuleLoader(false);

@@ -36,6 +36,16 @@ test('completed work search and worker filter combine', () => {
   assert.deepEqual(filterCompletedWork(entries, 'лампу', 'plumber'), []);
 });
 
+test('completed work search keeps section and floor numbers tied to their labels', () => {
+  const entries = [
+    { workerRole:'janitor', description:'Поклеїв куточки, 5 секція, 3 поверх.', note:'' },
+    { workerRole:'janitor', description:'Поклеїв куточки, 3 секція, 5 поверх.', note:'' },
+    { workerRole:'plumber', description:'Замінив кран', note:'5 секція, 13 поверх.' },
+  ];
+  assert.deepEqual(filterCompletedWork(entries, '5 СЕКЦІЯ 3 поверх'), [entries[0]]);
+  assert.deepEqual(filterCompletedWork(entries, '3 поверх'), [entries[0]]);
+});
+
 test('«Охорона» is an accepted completed-work performer', async () => {
   const { validateCompletedWorkDraft, normalizeCompletedWorkEntry } = await import('../src/osbb-completed-work.js');
   const draft = validateCompletedWorkDraft({ workDate: '2026-11-16', workerRole: 'security', description: 'Перевірили шлагбаум' });
