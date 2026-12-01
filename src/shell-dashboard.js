@@ -158,13 +158,15 @@ function renderStock(data, canEdit) {
   );
 }
 function renderWorks(data, monthName, state) {
-  const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton("В роботі", `data-works-view="active" aria-pressed="${state.worksView === "active"}"`)}${actionButton("Виконані", `data-works-view="done" aria-pressed="${state.worksView === "done"}"`)}</div>` : "";
+  const tickets = state?.tickets ?? null;
+  const openLabel = tickets ? `Відкриті · ${tickets.length}` : "Відкриті";
+  const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton(openLabel, `data-works-view="active" aria-pressed="${state.worksView === "active"}"`)}${actionButton("Виконані", `data-works-view="done" aria-pressed="${state.worksView === "done"}"`)}</div>` : "";
   const footer = go("completed-work", "Додати виконану роботу", "add");
   if (state?.worksView === "active") {
-    const tickets = state.tickets;
-    const list2 = tickets === null ? `<div>${actionButton("Відкрити заявки", "data-tickets-unlock")}</div>` : tickets.length ? `<ul class="home-list home-list--compact">${tickets.map((ticket) => {
+    const ordered = tickets ? [...tickets].sort((a, b) => Number(Boolean(a.worker_role)) - Number(Boolean(b.worker_role))) : [];
+    const list2 = tickets === null ? `<div>${actionButton("Відкрити заявки", "data-tickets-unlock")}</div>` : tickets.length ? `<ul class="home-list home-list--compact">${ordered.map((ticket) => {
       const id = escapeHtml(ticket.id);
-      const status = ticket.started ? "В роботі" : ticket.worker_role ? "Передано" : "Нова";
+      const status = ticket.started ? "В роботі" : ticket.worker_role ? "Передано" : "Без виконавця";
       const worker = ticket.worker_role ? ` · ${escapeHtml(ROLE_LABELS[ticket.worker_role])}` : "";
       const buttons = ticket.worker_role ? (ticket.started ? "" : actionButton("Взяти в роботу", `data-ticket-start="${id}"`)) + actionButton("Готово", `data-ticket-done="${id}"`) : actionButton("Призначити", `data-ticket-assign="${id}"`);
       return `<li class="home-row home-ticket">
