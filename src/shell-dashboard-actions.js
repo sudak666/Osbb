@@ -13,7 +13,9 @@ const dateKey = (date) => `${date.getFullYear()}-${twoDigits(date.getMonth() + 1
 function radio(name, value, label, checked = false) {
   return `<label class="home-choice md-state-layer"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? " checked" : ""} required><span>${escapeHtml(label)}</span></label>`;
 }
-const workerOptions = Object.entries(roles).map(([role, label]) => radio("role", role, label)).join("");
+function workerOptions(exclude) {
+  return Object.entries(roles).filter(([role]) => role !== exclude).map(([role, label]) => radio("role", role, label)).join("");
+}
 function bindDashboardActions({ container, client, now, getItems, getGarbageMonth, refresh, onViewChanged, warn }) {
   const document = container.ownerDocument;
   const dialog = document.createElement("dialog");
@@ -147,7 +149,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   function openTicket() {
     openDialog("works", "Нова заявка", `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
             <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" required></label>
-            <fieldset class="home-options"><legend>Кому передано</legend>${radio("role", "", "Ще не передано", true)}${workerOptions}</fieldset>`, "Зберегти заявку", async (values) => {
+            <fieldset class="home-options"><legend>Кому передано</legend>${radio("role", "", "Ще не передано", true)}${workerOptions()}</fieldset>`, "Зберегти заявку", async (values) => {
       const auth = credentials;
       if (!auth) rejectCredentials();
       const revision = generation;
@@ -172,21 +174,37 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       setMessage("works", "Заявку збережено.");
     });
   }
-  async function updateTicket(id, role, starts) {
+  async function updateTicket(id, role, starts, previousRole) {
     const auth = credentials;
     if (!auth) rejectCredentials();
     const revision = generation;
-    const ok = await rpc("update_dashboard_ticket", { ...auth, p_id: id, p_worker_role: role, p_start: starts });
+    const fields = { ...auth, p_id: id, p_worker_role: role };
+    const result = previousRole ? await rpc("reassign_dashboard_ticket", { ...fields, p_previous_role: previousRole }) : await rpc("update_dashboard_ticket", { ...fields, p_start: starts });
     if (revision !== generation) return;
-    if (!ok) rejectCredentials();
+    if (result === false || result === "unauthorized") rejectCredentials();
+    if (result !== true && result !== "changed" && result !== "conflict") throw new Error("Не вдалося оновити заявку. Спробуйте ще раз.");
     const list = await ticketList(auth);
     if (revision !== generation) return;
     if (!Array.isArray(list)) rejectCredentials();
     tickets = list;
     if (dialog.open) dialog.close();
     viewChanged();
-    container.querySelector('[data-works-view="active"]')?.focus();
-    setMessage("works", starts ? "Заявка в роботі." : "Виконавця призначено.");
+    const action = previousRole ? [...container.querySelectorAll("[data-ticket-reassign]")].find((button) => button.dataset.ticketReassign === id) : null;
+    (action ?? container.querySelector('[data-works-view="active"]'))?.focus({ preventScroll: true });
+    if (result === "conflict") throw new Error("Заявка вже змінилася. Список оновлено.");
+    setMessage("works", previousRole ? "Виконавця змінено." : starts ? "Заявка в роботі." : "Виконавця призначено.");
+  }
+  function openAssignment(ticket) {
+    const previousRole = ticket.worker_role ?? void 0;
+    openDialog(
+      "works",
+      previousRole ? "Змінити виконавця" : "Призначити виконавця",
+      `<p class="home-muted">${escapeHtml(ticket.description)}</p>
+            ${previousRole ? `<p class="home-muted">Поточний виконавець · ${escapeHtml(roles[previousRole])}</p>` : ""}
+            <fieldset class="home-options"><legend>Кому передати</legend>${workerOptions(previousRole)}</fieldset>`,
+      "Передати",
+      (values) => updateTicket(ticket.id, String(values.get("role")), false, previousRole)
+    );
   }
   function openIssue() {
     const items = getItems().filter((item) => item.quantity > 0).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "uk"));
@@ -232,7 +250,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   container.addEventListener("click", (event) => {
     const button = event.target?.closest("button");
     if (!button || pending) return;
-    const { attendanceAction, role, worksView: nextView, ticketAssign, ticketStart, ticketDone, ticketUndo } = button.dataset;
+    const { attendanceAction, role, worksView: nextView, ticketAssign, ticketReassign, ticketStart, ticketDone, ticketUndo } = button.dataset;
     if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
       void run("attendance", async (current) => {
         const date = now();
@@ -268,14 +286,9 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       if (nextView === worksView) return;
       worksView = nextView;
       viewChanged();
-    } else if (ticketAssign && credentials) {
-      openDialog(
-        "works",
-        "Призначити виконавця",
-        `<fieldset class="home-options"><legend>Кому передати</legend>${workerOptions}</fieldset>`,
-        "Передати",
-        (values) => updateTicket(ticketAssign, String(values.get("role")), false)
-      );
+    } else if ((ticketAssign || ticketReassign) && credentials) {
+      const ticket = tickets?.find((entry) => entry.id === (ticketAssign ?? ticketReassign));
+      if (ticket) openAssignment(ticket);
     } else if (ticketStart && credentials) {
       void run("works", () => updateTicket(ticketStart, null, true));
     } else if (ticketDone && credentials) {
