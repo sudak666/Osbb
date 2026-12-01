@@ -142,6 +142,7 @@ interface DashboardData {
 interface DashboardActionsState {
     tickets: readonly DashboardTicket[] | null;
     worksView: 'active' | 'done';
+    undoClose?: { closeId: string } | null;
 }
 
 const icon = (name: string, extra = '') => `<span class="material-symbols-rounded${extra ? ` ${extra}` : ''}" aria-hidden="true">${name}</span>`;
@@ -218,7 +219,11 @@ function renderStock(data: DashboardData['stock'], canEdit: boolean): string {
 function renderWorks(data: DashboardData['works'], monthName: string, state?: DashboardActionsState): string {
     const tickets = state?.tickets ?? null;
     const openLabel = tickets ? `Відкриті · ${tickets.length}` : 'Відкриті';
-    const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton(openLabel, `data-works-view="active" aria-pressed="${state.worksView === 'active'}"`)}${actionButton('Виконані', `data-works-view="done" aria-pressed="${state.worksView === 'done'}"`)}</div>` : '';
+    const undo = state?.undoClose ? `<div class="home-inline" data-ticket-undo-strip>
+        <span class="home-muted" role="status">Заявку перенесено у виконані.</span>
+        ${actionButton('Скасувати', `data-ticket-undo="${escapeHtml(state.undoClose.closeId)}" aria-label="Скасувати закриття заявки"`)}
+    </div>` : '';
+    const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton(openLabel, `data-works-view="active" aria-pressed="${state.worksView === 'active'}"`)}${actionButton('Виконані', `data-works-view="done" aria-pressed="${state.worksView === 'done'}"`)}</div>${undo}` : '';
     const footer = go('completed-work', 'Додати виконану роботу', 'add');
     if (state?.worksView === 'active') {
         const ordered = tickets ? [...tickets].sort((a, b) => Number(Boolean(a.worker_role)) - Number(Boolean(b.worker_role))) : [];
@@ -381,6 +386,7 @@ export function createShellDashboard(options: ShellDashboardOptions) {
         dashboardView = { data, now, status };
         const active = container.ownerDocument.activeElement as HTMLButtonElement | null;
         const focus = active?.matches('[data-dashboard-refresh]') ? '[data-dashboard-refresh]'
+            : active?.matches('[data-ticket-undo]') ? '[data-ticket-undo]'
             : active?.matches('[data-works-view]') ? `[data-works-view="${actions.worksView}"]` : '';
         container.innerHTML = renderDashboard(data, now, status, actions, searchShortcut);
         if (focus) container.querySelector<HTMLButtonElement>(focus)?.focus({ preventScroll: true });

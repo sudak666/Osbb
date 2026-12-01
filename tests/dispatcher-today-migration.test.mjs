@@ -78,3 +78,73 @@ test('dispatcher actions preserve the journals and close each ticket once', asyn
     await db.close();
   }
 });
+
+test('a ticket closure can be undone once without overwriting journal changes', async () => {
+  const db = new PGlite();
+  try {
+    await db.exec(`
+      create role anon; create role authenticated;
+      create table osbb_staff(id uuid primary key);
+      create table completed_work(id uuid primary key, work_date date, worker_role text,
+        description text, note text, created_by uuid,
+        created_at timestamptz not null default now(), updated_at timestamptz not null default now());
+      create function verify_staff_pin(staff_id uuid, attempt text)
+      returns table(ok boolean, role text) language sql
+      as $$ select attempt in ('7359', '4712'), case when attempt = '4712' then 'plumber' else 'dispatcher' end $$;
+    `);
+    for (const filename of ['046_dispatcher_today.sql', '047_undo_dashboard_ticket.sql']) {
+      await db.exec(readFileSync(new URL(`../sklad/supabase/${filename}`, import.meta.url), 'utf8'));
+    }
+    const operator = '10000000-0000-4000-8000-000000000001';
+    const otherOperator = '10000000-0000-4000-8000-000000000002';
+    const ticket = '20000000-0000-4000-8000-000000000001';
+    const token = '30000000-0000-4000-8000-000000000001';
+    const newToken = '30000000-0000-4000-8000-000000000002';
+    await db.query('insert into osbb_staff values ($1), ($2)', [operator, otherOperator]);
+    await db.exec('set role anon');
+    const one = async (sql, args) => (await db.query(sql, args)).rows[0].value;
+    const list = () => one('select list_dashboard_tickets($1, $2) as value', [operator, '7359']);
+    const close = (op = token) => one('select close_dashboard_ticket($1, $2, $3, $4) as value', [operator, '7359', ticket, op]);
+    const undo = (op = token, actor = operator, pin = '7359') =>
+      one('select undo_dashboard_ticket_close($1, $2, $3, $4) as value', [actor, pin, ticket, op]);
+    const create = () => one("select create_dashboard_ticket($1, $2, $3, 'Тече кран', '5 секція', 'plumber') as value", [operator, '7359', ticket]);
+    assert.equal(await create(), true);
+    assert.equal(await one('select update_dashboard_ticket($1, $2, $3, null, true) as value', [operator, '7359', ticket]), true);
+    const active = await list();
+    assert.equal(active[0].started, true);
+    const closed = await close();
+    assert.equal(closed.status, 'closed');
+    assert.ok(Number.isFinite(Date.parse(closed.expires_at)));
+    assert.deepEqual(await close(), closed);
+    assert.deepEqual(await list(), []);
+    assert.equal(await undo(token, otherOperator), 'unavailable');
+    assert.equal(await undo(token, operator, '4712'), 'unauthorized');
+    assert.equal(await undo(), 'restored');
+    assert.equal(await undo(), 'restored');
+    assert.deepEqual(await list(), active);
+    assert.equal((await close()).status, 'unavailable');
+    await db.exec('reset role');
+    assert.equal(await one('select count(*)::int as value from completed_work'), 0);
+
+    assert.equal((await close(newToken)).status, 'closed');
+    assert.equal(await undo(), 'unavailable');
+    await db.query("update completed_work set description = 'Уточнений запис', updated_at = clock_timestamp() + interval '1 second' where id = $1", [ticket]);
+    assert.equal(await undo(newToken), 'unavailable');
+    assert.equal(await one('select description as value from completed_work'), 'Уточнений запис');
+    await db.query("update dashboard_tickets set closed_at = clock_timestamp() - interval '31 seconds' where id = $1", [ticket]);
+    assert.equal(await undo(newToken), 'expired');
+    await db.query('delete from completed_work where id = $1', [ticket]);
+    assert.equal(await one('select count(*)::int as value from dashboard_tickets'), 0);
+
+    await db.exec('set role anon');
+    assert.equal(await create(), true);
+    const legacyClose = () => one('select complete_dashboard_ticket($1, $2, $3) as value', [operator, '7359', ticket]);
+    assert.equal(await legacyClose(), true);
+    assert.equal(await legacyClose(), true);
+    assert.deepEqual(await list(), []);
+    await db.exec('reset role');
+    assert.equal(await one('select count(*)::int as value from completed_work'), 1);
+  } finally {
+    await db.close();
+  }
+});

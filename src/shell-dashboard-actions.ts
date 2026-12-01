@@ -56,6 +56,18 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
     let submitDialog: { card: ActionCard; submit: (values: FormData) => Promise<void> } | null = null;
     let issueAttempt: { key: string; id: string } | null = null;
     let ticketAttempt: { key: string; id: string } | null = null;
+    let closeAttempt: { ticketId: string; closeId: string } | null = null;
+    let undoClose: { ticketId: string; closeId: string } | null = null;
+    let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function clearUndo() {
+        clearTimeout(undoTimer);
+        undoClose = null;
+        const strip = container.querySelector('[data-ticket-undo-strip]');
+        const focused = strip?.contains(document.activeElement);
+        strip?.remove();
+        if (focused) container.querySelector<HTMLElement>('[data-works-view][aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
 
     function setMessage(card: ActionCard, text: string, error = false) {
         const target = dialog.open
@@ -127,6 +139,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
     }
 
     function rejectCredentials(): never {
+        clearUndo();
         credentials = null;
         tickets = null;
         viewChanged();
@@ -261,7 +274,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
     container.addEventListener('click', event => {
         const button = (event.target as Element | null)?.closest<HTMLButtonElement>('button');
         if (!button || pending) return;
-        const { attendanceAction, role, worksView: nextView, ticketAssign, ticketStart, ticketDone } = button.dataset;
+        const { attendanceAction, role, worksView: nextView, ticketAssign, ticketStart, ticketDone, ticketUndo } = button.dataset;
         if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
             void run('attendance', async current => {
                 const date = now();
@@ -299,18 +312,63 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         } else if (ticketDone && credentials) {
             const auth = credentials;
             void run('works', async current => {
-                const ok = await rpc<boolean>('complete_dashboard_ticket', { ...auth, p_id: ticketDone });
+                if (closeAttempt?.ticketId !== ticketDone) closeAttempt = { ticketId: ticketDone, closeId: crypto.randomUUID() };
+                const operation = closeAttempt;
+                const result = await rpc<{ status: string; expires_at?: string }>('close_dashboard_ticket', {
+                    ...auth, p_id: ticketDone, p_close_id: operation.closeId,
+                });
                 if (!current()) return;
-                if (!ok) rejectCredentials();
+                if (result?.status === 'unauthorized') rejectCredentials();
+                if (result?.status !== 'closed' && result?.status !== 'unavailable') throw new Error('Не вдалося закрити заявку. Спробуйте ще раз.');
+                closeAttempt = null;
+                if (result.status === 'unavailable') {
+                    const list = await ticketList(auth);
+                    if (!current()) return;
+                    if (!Array.isArray(list)) rejectCredentials();
+                    tickets = list;
+                    viewChanged();
+                    throw new Error('Заявка вже змінилася. Список оновлено.');
+                }
+                tickets = tickets?.filter(ticket => ticket.id !== ticketDone) ?? null;
+                clearUndo();
+                const remaining = Date.parse(result.expires_at ?? '') - Date.now();
+                if (remaining > 0) {
+                    undoClose = operation;
+                    undoTimer = setTimeout(clearUndo, Math.min(remaining, 30_000));
+                }
+                viewChanged();
+                const next = container.querySelector<HTMLElement>('[data-ticket-undo]') ?? container.querySelector<HTMLElement>('[data-works-view="active"]');
+                next?.focus({ preventScroll: true });
+                void refresh().then(() => {
+                    if (current() && !undoClose && !tickets?.some(ticket => ticket.id === ticketDone)) {
+                        setMessage('works', 'Заявку перенесено у виконані.');
+                    }
+                }).catch(error => warn('dashboard refresh after closing ticket failed', error));
+            });
+        } else if (ticketUndo && credentials && undoClose?.closeId === ticketUndo) {
+            const auth = credentials;
+            const operation = undoClose;
+            void run('works', async current => {
+                const result = await rpc<string>('undo_dashboard_ticket_close', {
+                    ...auth, p_id: operation.ticketId, p_close_id: operation.closeId,
+                });
+                if (!current()) return;
+                if (result === 'unauthorized') rejectCredentials();
+                if (result !== 'restored') {
+                    clearUndo();
+                    throw new Error(result === 'expired' ? 'Час на скасування минув.' : 'Запис змінився. Закриття вже не можна скасувати.');
+                }
                 const list = await ticketList(auth);
                 if (!current()) return;
                 if (!Array.isArray(list)) rejectCredentials();
+                clearUndo();
                 tickets = list;
+                worksView = 'active';
                 await refresh();
                 if (!current()) return;
-                container.querySelector<HTMLElement>('[data-works-view="active"]')?.focus();
-                setMessage('works', 'Заявку перенесено у виконані.');
-            });
+                container.querySelector<HTMLElement>('[data-works-view="active"]')?.focus({ preventScroll: true });
+                setMessage('works', 'Заявку повернуто до відкритих.');
+            }, 'Скасовую закриття…');
         }
     });
 
@@ -342,9 +400,10 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         if (!credentials || pending) return;
         const revision = generation;
         const auth = credentials;
+        const previousTickets = tickets;
         try {
             const list = await ticketList(auth);
-            if (revision !== generation || credentials !== auth || pending) return;
+            if (revision !== generation || credentials !== auth || pending || tickets !== previousTickets) return;
             if (!Array.isArray(list)) rejectCredentials();
             tickets = list;
         } catch (error) {
@@ -356,6 +415,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
     return {
         get tickets() { return tickets; },
         get worksView() { return worksView; },
+        get undoClose() { return undoClose; },
         reloadTickets,
         lock() {
             generation += 1;
@@ -364,6 +424,8 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             worksView = 'active';
             issueAttempt = null;
             ticketAttempt = null;
+            closeAttempt = null;
+            clearUndo();
             if (dialog.open) dialog.close();
             dialog.replaceChildren();
             viewChanged();
