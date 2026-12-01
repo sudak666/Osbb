@@ -84,3 +84,26 @@ test('dashboard formatting and rendering escape user text', () => {
   assert.equal(html.includes('data-dashboard-go="completed-work"'), true);
   assert.equal(html.includes('Не вдалося завантажити'), true);
 });
+
+test('dashboard counts open tickets and puts unassigned tickets first', () => {
+  const data = {
+    attendance: { state: 'loading' }, garbage: { state: 'loading' }, stock: { state: 'loading' },
+    works: { state: 'loading' }, elevator: { state: 'loading' },
+  };
+  const row = (id, worker_role, started = false) => ({ id, worker_role, started, description: id, location: '5 секція' });
+  const rows = [
+    row('assigned-newer', 'janitor'), row('unassigned-newer', null),
+    row('assigned-older', 'plumber', true), row('unassigned-older', null),
+  ];
+  const render = (tickets, worksView = 'active') =>
+    renderDashboard(data, new Date(2026, 11, 1), undefined, { tickets, worksView });
+
+  const html = render(rows);
+  assert.match(html, /Відкриті · 4/);
+  assert.match(html, /unassigned-newer[\s\S]*unassigned-older[\s\S]*assigned-newer[\s\S]*assigned-older/);
+  assert.match(html, /Без виконавця/);
+  assert.equal(rows[0].id, 'assigned-newer');
+  assert.match(render([], 'done'), /Відкриті · 0/);
+  assert.match(render(null), /Відкриті<\/span>/);
+  assert.match(render(null), /Відкрити заявки/);
+});
