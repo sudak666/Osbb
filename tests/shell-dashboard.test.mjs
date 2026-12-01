@@ -111,3 +111,17 @@ test('dashboard counts open tickets and puts unassigned tickets first', () => {
   assert.match(render(null), /Відкриті<\/span>/);
   assert.match(render(null), /Відкрити заявки/);
 });
+
+test('completed dashboard rows navigate by record ID even with identical descriptions', () => {
+  const first = '123e4567-e89b-12d3-a456-426614174000';
+  const second = '123e4567-e89b-12d3-a456-426614174001';
+  const html = renderDashboard({
+    attendance: { state: 'loading' }, garbage: { state: 'loading' }, stock: { state: 'loading' },
+    elevator: { state: 'loading' },
+    works: { state: 'ok', value: { monthCount: 2, recent: [first, second].map(id => ({
+      id, work_date: '2026-12-01', worker_role: 'electrician', description: 'Полагодити краб',
+    })) } },
+  }, new Date(2026, 11, 1), undefined, { tickets: null, worksView: 'done' });
+  const links = [...html.matchAll(/data-dashboard-focus="work" data-dashboard-query="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(links, [first, second]);
+});

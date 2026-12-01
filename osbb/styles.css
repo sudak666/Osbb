@@ -153,6 +153,7 @@ button svg.journal-inline-icon { display:block; }
 .completed-work-form-actions .journal-action-btn:not(.journal-action-btn-danger) { background:var(--md-sys-color-primary,var(--accent)); color:var(--md-sys-color-on-primary,#fff); padding:0 24px; }
 .completed-work-form-actions { display:flex; justify-content:flex-end; gap:10px; }
 .completed-work-toolbar { display:grid; grid-template-columns:minmax(240px,1fr) minmax(190px,260px); gap:12px; padding:16px 0; border-top:1px solid var(--md-sys-color-outline-variant,var(--border)); }
+.completed-work-back { margin-bottom:12px; }
 .completed-work-list { display:flex; flex-direction:column; gap:10px; }
 .completed-work-card { display:grid; grid-template-columns:minmax(105px,auto) minmax(0,1fr) auto; gap:14px; align-items:start; padding:16px; border:1px solid var(--md-sys-color-outline,var(--border)); border-radius:var(--md-sys-shape-corner-large,16px); background:var(--md-sys-color-surface-container,var(--bg-card)); }
 .completed-work-meta { display:flex; flex-direction:column; gap:4px; color:var(--md-sys-color-on-surface-variant,var(--text-sub)); font-size:var(--app-font-xs); }
