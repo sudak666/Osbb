@@ -395,6 +395,8 @@
 .home-row-main strong { font-size: var(--app-font-md); font-weight: 500; overflow-wrap: anywhere; }
 .home-row-main small { color: var(--home-secondary); font-size: var(--app-font-sm); line-height: 1.4; overflow-wrap: anywhere; }
 .home-list--compact .home-row { min-height: 36px; }
+.home-work-link { position: relative; width: 100%; min-height: var(--app-control-height); padding: 8px 10px; border: 1px solid var(--md-sys-color-outline); border-radius: var(--app-radius-tile); background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.home-work-link > .material-symbols-rounded { color: var(--md-sys-color-primary); flex: none; }
 .home-chip { flex: 0 0 auto; padding: 4px 10px; border-radius: var(--md-sys-shape-corner-full, 999px); border: 1px solid var(--md-sys-color-outline-variant, rgba(60, 60, 67, .2)); font-size: var(--app-font-xs); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--md-sys-color-on-surface-variant, #44474e); }
 .home-chip.is-working { background: var(--md-sys-color-primary-container, #dcfce7); color: var(--md-sys-color-on-primary-container, #052e16); border-color: transparent; }
 .home-chip.is-done { background: var(--md-sys-color-secondary-container, #d4e8d1); color: var(--md-sys-color-on-secondary-container, #0f1f11); border-color: transparent; }

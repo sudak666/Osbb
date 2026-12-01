@@ -173,6 +173,27 @@ test('ShellController forwards search to both new and loaded frames without putt
   assert.deepEqual(messages.at(-1), { type: 'osbb:navigate', section: 'items', focus: 'available' });
 });
 
+test('ShellController forwards only a valid specific work ID to the journal frame', () => {
+  globalThis.sessionStorage = memoryStorage();
+  const { controller, doc } = makeController();
+  const frame = doc.getElementById('frame-journal');
+  const messages = [];
+  frame.contentWindow = { postMessage(message) { messages.push(message); } };
+  const id = '123e4567-e89b-12d3-a456-426614174000';
+  controller.bind();
+
+  controller.showSection('completed-work', 'work', id);
+  assert.equal(frame.src, 'osbb/index.html?embed=1&section=completed-work');
+  assert.equal(messages.length, 0);
+  frame.listeners.get('load')();
+  const target = { type: 'osbb:navigate', section: 'completed-work', focus: 'work', query: id };
+  assert.deepEqual(messages.at(-1), target);
+  controller.showSection('completed-work', 'work', id);
+  assert.deepEqual(messages.at(-1), target);
+  controller.showSection('completed-work', 'work', 'краб');
+  assert.deepEqual(messages.at(-1), { type: 'osbb:navigate', section: 'completed-work' });
+});
+
 test('ShellController switchTab reopens the last section of a module and home hides frames', () => {
   globalThis.sessionStorage = memoryStorage();
   const { controller, doc } = makeController();

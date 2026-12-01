@@ -1,6 +1,6 @@
 // Згенеровано з src/shell-dashboard.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
 import { plural } from "./uk-plural.js";
-import { escapeHtml } from "./app-security.js";
+import { escapeHtml, isUuid } from "./app-security.js";
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth } from "./osbb-attendance.js";
 import { elevatorEntriesFromResponse } from "./osbb-elevator.js";
 import { garbageBins, garbageMonthKeyCandidates, migrateGarbageData, normalizeGarbageMonth } from "./osbb-garbage.js";
@@ -183,9 +183,11 @@ function renderWorks(data, monthName, state) {
   if (data.state !== "ok") return card("works", "Заявки та роботи", "task_alt", tabs + (data.state === "loading" ? skeleton : failed), footer);
   const { monthCount, recent } = data.value;
   const head = `<p class="home-muted">За ${monthName}: <strong>${monthCount}</strong> ${monthCount === 1 ? "запис" : monthCount > 1 && monthCount < 5 ? "записи" : "записів"}</p>`;
-  const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((row) => `
-        <li class="home-row"><span class="home-row-icon">${icon(WORK_ROLE_ICONS[row.worker_role] || "work")}</span>
-        <span class="home-row-main"><strong>${escapeHtml(row.description.trimEnd().replace(/(?<![.!?])\.$/, ""))}</strong><small>${escapeHtml(formatShortDate(row.work_date, true))} · ${escapeHtml(WORK_ROLE_LABELS[row.worker_role] || row.worker_role)}</small></span></li>`).join("")}</ul>` : '<p class="home-muted">Записів ще немає.</p>';
+  const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((row) => {
+    const content = `<span class="home-row-icon">${icon(WORK_ROLE_ICONS[row.worker_role] || "work")}</span>
+            <span class="home-row-main"><strong>${escapeHtml(row.description.trimEnd().replace(/(?<![.!?])\.$/, ""))}</strong><small>${escapeHtml(formatShortDate(row.work_date, true))} · ${escapeHtml(WORK_ROLE_LABELS[row.worker_role] || row.worker_role)}</small></span>`;
+    return isUuid(row.id) ? `<li><button type="button" class="home-row home-work-link md-state-layer" data-dashboard-go="completed-work" data-dashboard-focus="work" data-dashboard-query="${row.id}">${content}${icon("chevron_right")}</button></li>` : `<li class="home-row">${content}</li>`;
+  }).join("")}</ul>` : '<p class="home-muted">Записів ще немає.</p>';
   return card("works", "Заявки та роботи", "task_alt", tabs + head + list, footer);
 }
 function renderElevator(data, now) {
@@ -292,7 +294,7 @@ function createShellDashboard(options) {
       return;
     }
     const section = target.dataset.dashboardGo;
-    if (section) options.onNavigate(section, target.dataset.dashboardFocus || void 0);
+    if (section) options.onNavigate(section, target.dataset.dashboardFocus || void 0, target.dataset.dashboardQuery || void 0);
   });
   async function settle(label, task) {
     try {
@@ -356,7 +358,7 @@ function createShellDashboard(options) {
       settle("works", async () => {
         const [monthRows, recent] = await Promise.all([
           client.from("completed_work").select("id").gte("work_date", isoDate(monthStart)),
-          client.from("completed_work").select("work_date,worker_role,description").order("work_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(3)
+          client.from("completed_work").select("id,work_date,worker_role,description").order("work_date", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: false }).limit(3)
         ]);
         return { monthCount: (unwrap(monthRows) || []).length, recent: unwrap(recent) || [] };
       }),

@@ -32,7 +32,7 @@ function isMobilePrimarySection(section) {
   return MOBILE_PRIMARY_SECTIONS.includes(section);
 }
 const SECTION_FOCUS_TARGETS = {
-  "completed-work": ["elevator", "search"],
+  "completed-work": ["elevator", "search", "work"],
   garbage: ["today"],
   tabel: ["today"],
   items: ["available", "running-low", "out-of-stock", "search"]

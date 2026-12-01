@@ -24,6 +24,7 @@ export function createOsbbCompletedWorkController(options: OsbbCompletedWorkCont
     let scope = '';
     let revision = 0;
     let status: LoadStatus = 'loading';
+    let pending: { scope: string; promise: Promise<CompletedWorkEntry[]> } | null = null;
     const getStatus = () => scope === options.getScope() ? status : 'idle';
     const getEntries = () => getStatus() === 'ok' ? entries : [];
     function publish(nextStatus: LoadStatus) {
@@ -31,12 +32,20 @@ export function createOsbbCompletedWorkController(options: OsbbCompletedWorkCont
         options.setStatus(status);
         options.render(getEntries());
     }
-    async function load() {
+    function load(force = false) {
         const requested = options.getScope();
+        if (!force && pending?.scope === requested) return pending.promise;
         const request = ++revision;
-        const isCurrent = () => request === revision && requested === options.getScope();
         scope = requested;
         publish('loading');
+        const promise = loadScope(requested, request).finally(() => {
+            if (pending?.promise === promise) pending = null;
+        });
+        pending = { scope: requested, promise };
+        return promise;
+    }
+    async function loadScope(requested: string, request: number) {
+        const isCurrent = () => request === revision && requested === options.getScope();
         try {
             const response = await options.loadRows(requested);
             if (!isCurrent()) return [];
@@ -62,7 +71,7 @@ export function createOsbbCompletedWorkController(options: OsbbCompletedWorkCont
             p_description:checked.value.description, p_note:checked.value.note, p_staff_id:session.id, attempt:options.getPin() }); }
         catch (error) { options.warn?.('completed work save error:',error); }
         if (!id) { options.clearPin(); options.showToast('Не вдалося зберегти запис'); return false; }
-        await load(); return true;
+        await load(true); return true;
     }
     async function remove(id: string) {
         if (!options.getPin() && !await options.requestReauth()) return false;
@@ -71,7 +80,7 @@ export function createOsbbCompletedWorkController(options: OsbbCompletedWorkCont
         try { ok = await options.deleteRow({ p_id:id, p_staff_id:session.id, attempt:options.getPin() }); }
         catch (error) { options.warn?.('completed work delete error:',error); }
         if (!ok) { options.clearPin(); options.showToast('Не вдалося видалити запис'); return false; }
-        await load(); return true;
+        await load(true); return true;
     }
     return { getEntries, getStatus, load, remove, save };
 }

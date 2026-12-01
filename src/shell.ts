@@ -27,7 +27,7 @@ if (homeContainer) {
     dashboard = createShellDashboard({
         container: homeContainer,
         client: restClient,
-        onNavigate: (section, focus) => shellController.showSection(section, focus),
+        onNavigate: shellController.showSection,
         onOpenReport: () => report?.open(),
     });
 }

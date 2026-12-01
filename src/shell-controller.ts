@@ -1,4 +1,5 @@
 import { clearAuthSession, isAuthSessionValid, setAuthSession } from './auth-session.ts';
+import { isUuid } from './app-security.ts';
 import { IDLE_LOCK_MS, isShellTabName, ShellStore, type ShellTabName, TAB_SRC } from './shell-state.ts';
 import type { PublicFunctionReturns } from './database.types.ts';
 import {
@@ -319,8 +320,9 @@ export function createShellController(deps: ShellControllerDeps): ShellControlle
     function showSection(section: ShellSection, focus?: string, query?: string): void {
         if (!isShellSection(section)) return;
         let target = isSectionFocus(section, focus) ? focus : undefined;
-        const search = target === 'search' ? query?.trim().slice(0, 160) : undefined;
-        if (target === 'search' && !search) target = undefined;
+        const payload = target === 'search' ? query?.trim().slice(0, 160)
+            : target === 'work' && isUuid(query) ? query : undefined;
+        if ((target === 'search' || target === 'work') && !payload) target = undefined;
         const module = sectionModule(section);
         currentSection = section;
         rememberSection(section);
@@ -330,7 +332,7 @@ export function createShellController(deps: ShellControllerDeps): ShellControlle
         doc.querySelectorAll('#shell-frames iframe').forEach(f => f.classList.remove('active'));
         if (module) {
             lastModuleSection[module] = section;
-            loadTab(module, section, target, search);
+            loadTab(module, section, target, payload);
             frameFor(module)?.classList.add('active');
         }
         syncModuleLoader(false);

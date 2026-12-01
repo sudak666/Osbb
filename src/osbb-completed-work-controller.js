@@ -5,6 +5,7 @@ function createOsbbCompletedWorkController(options) {
   let scope = "";
   let revision = 0;
   let status = "loading";
+  let pending = null;
   const getStatus = () => scope === options.getScope() ? status : "idle";
   const getEntries = () => getStatus() === "ok" ? entries : [];
   function publish(nextStatus) {
@@ -12,12 +13,20 @@ function createOsbbCompletedWorkController(options) {
     options.setStatus(status);
     options.render(getEntries());
   }
-  async function load() {
+  function load(force = false) {
     const requested = options.getScope();
+    if (!force && pending?.scope === requested) return pending.promise;
     const request = ++revision;
-    const isCurrent = () => request === revision && requested === options.getScope();
     scope = requested;
     publish("loading");
+    const promise = loadScope(requested, request).finally(() => {
+      if (pending?.promise === promise) pending = null;
+    });
+    pending = { scope: requested, promise };
+    return promise;
+  }
+  async function loadScope(requested, request) {
+    const isCurrent = () => request === revision && requested === options.getScope();
     try {
       const response = await options.loadRows(requested);
       if (!isCurrent()) return [];
@@ -60,7 +69,7 @@ function createOsbbCompletedWorkController(options) {
       options.showToast("Не вдалося зберегти запис");
       return false;
     }
-    await load();
+    await load(true);
     return true;
   }
   async function remove(id) {
@@ -77,7 +86,7 @@ function createOsbbCompletedWorkController(options) {
       options.showToast("Не вдалося видалити запис");
       return false;
     }
-    await load();
+    await load(true);
     return true;
   }
   return { getEntries, getStatus, load, remove, save };

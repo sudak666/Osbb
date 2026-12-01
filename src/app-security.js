@@ -12,6 +12,9 @@ function escapeHtml(value) {
 function escapeAttr(value) {
   return escapeHtml(value);
 }
+function isUuid(value) {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
 function safeExternalUrl(value, baseUrl) {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
@@ -27,5 +30,6 @@ function safeExternalUrl(value, baseUrl) {
 export {
   escapeAttr,
   escapeHtml,
+  isUuid,
   safeExternalUrl
 };

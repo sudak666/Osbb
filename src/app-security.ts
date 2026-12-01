@@ -14,6 +14,10 @@ export function escapeAttr(value: unknown): string {
     return escapeHtml(value);
 }
 
+export function isUuid(value: unknown): value is string {
+    return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
+
 export function safeExternalUrl(value: unknown, baseUrl?: string): string {
     const raw = String(value ?? '').trim();
     if (!raw) return '';

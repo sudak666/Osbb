@@ -1,5 +1,5 @@
 import { plural } from './uk-plural.ts';
-import { escapeHtml } from './app-security.ts';
+import { escapeHtml, isUuid } from './app-security.ts';
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth, type AttendanceCell } from './osbb-attendance.ts';
 import { elevatorEntriesFromResponse, type ElevatorEntry } from './osbb-elevator.ts';
 import { garbageBins, garbageMonthKeyCandidates, migrateGarbageData, normalizeGarbageMonth } from './osbb-garbage.ts';
@@ -130,7 +130,7 @@ function daysAgo(date: Date, now: Date): string {
 
 type Loadable<T> = { state: 'loading' } | { state: 'error' } | { state: 'ok'; value: T };
 
-interface WorkRow { work_date: string; worker_role: string; description: string }
+interface WorkRow { id?: string; work_date: string; worker_role: string; description: string }
 interface DashboardData {
     attendance: Loadable<AttendanceTodayRow[]>;
     garbage: Loadable<GarbageTodaySummary>;
@@ -247,9 +247,13 @@ function renderWorks(data: DashboardData['works'], monthName: string, state?: Da
     if (data.state !== 'ok') return card('works', 'Заявки та роботи', 'task_alt', tabs + (data.state === 'loading' ? skeleton : failed), footer);
     const { monthCount, recent } = data.value;
     const head = `<p class="home-muted">За ${monthName}: <strong>${monthCount}</strong> ${monthCount === 1 ? 'запис' : monthCount > 1 && monthCount < 5 ? 'записи' : 'записів'}</p>`;
-    const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((row) => `
-        <li class="home-row"><span class="home-row-icon">${icon(WORK_ROLE_ICONS[row.worker_role] || 'work')}</span>
-        <span class="home-row-main"><strong>${escapeHtml(row.description.trimEnd().replace(/(?<![.!?])\.$/, ''))}</strong><small>${escapeHtml(formatShortDate(row.work_date, true))} · ${escapeHtml(WORK_ROLE_LABELS[row.worker_role] || row.worker_role)}</small></span></li>`).join('')}</ul>`
+    const list = recent.length ? `<ul class="home-list home-list--compact">${recent.map((row) => {
+        const content = `<span class="home-row-icon">${icon(WORK_ROLE_ICONS[row.worker_role] || 'work')}</span>
+            <span class="home-row-main"><strong>${escapeHtml(row.description.trimEnd().replace(/(?<![.!?])\.$/, ''))}</strong><small>${escapeHtml(formatShortDate(row.work_date, true))} · ${escapeHtml(WORK_ROLE_LABELS[row.worker_role] || row.worker_role)}</small></span>`;
+        return isUuid(row.id)
+            ? `<li><button type="button" class="home-row home-work-link md-state-layer" data-dashboard-go="completed-work" data-dashboard-focus="work" data-dashboard-query="${row.id}">${content}${icon('chevron_right')}</button></li>`
+            : `<li class="home-row">${content}</li>`;
+    }).join('')}</ul>`
         : '<p class="home-muted">Записів ще немає.</p>';
     return card('works', 'Заявки та роботи', 'task_alt', tabs + head + list, footer);
 }
@@ -315,7 +319,7 @@ export interface ShellDashboardOptions {
     container: HTMLElement;
     client: Pick<SupabaseRestClient, 'from' | 'rpcResult'>;
     now?: () => Date;
-    onNavigate: (section: ShellSection, focus?: string) => void;
+    onNavigate: (section: ShellSection, focus?: string, query?: string) => void;
     onOpenReport?: () => void;
     warn?: (...args: unknown[]) => void;
 }
@@ -373,7 +377,7 @@ export function createShellDashboard(options: ShellDashboardOptions) {
             return;
         }
         const section = target.dataset.dashboardGo as ShellSection | undefined;
-        if (section) options.onNavigate(section, target.dataset.dashboardFocus || undefined);
+        if (section) options.onNavigate(section, target.dataset.dashboardFocus || undefined, target.dataset.dashboardQuery || undefined);
     });
 
     async function settle<T>(label: string, task: () => Promise<T>): Promise<Loadable<T>> {
@@ -439,7 +443,7 @@ export function createShellDashboard(options: ShellDashboardOptions) {
             settle('works', async () => {
                 const [monthRows, recent] = await Promise.all([
                     client.from('completed_work').select('id').gte('work_date', isoDate(monthStart)),
-                    client.from('completed_work').select('work_date,worker_role,description').order('work_date', { ascending: false })
+                    client.from('completed_work').select('id,work_date,worker_role,description').order('work_date', { ascending: false })
                         .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(3),
                 ]);
                 return { monthCount: (unwrap<unknown[]>(monthRows) || []).length, recent: unwrap<WorkRow[]>(recent) || [] };

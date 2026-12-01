@@ -1,5 +1,6 @@
 // Згенеровано з src/shell-controller.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
 import { clearAuthSession, isAuthSessionValid, setAuthSession } from "./auth-session.js";
+import { isUuid } from "./app-security.js";
 import { IDLE_LOCK_MS, isShellTabName, ShellStore, TAB_SRC } from "./shell-state.js";
 import {
   DEFAULT_SECTION,
@@ -275,8 +276,8 @@ function createShellController(deps) {
   function showSection(section, focus, query) {
     if (!isShellSection(section)) return;
     let target = isSectionFocus(section, focus) ? focus : void 0;
-    const search = target === "search" ? query?.trim().slice(0, 160) : void 0;
-    if (target === "search" && !search) target = void 0;
+    const payload = target === "search" ? query?.trim().slice(0, 160) : target === "work" && isUuid(query) ? query : void 0;
+    if ((target === "search" || target === "work") && !payload) target = void 0;
     const module = sectionModule(section);
     currentSection = section;
     rememberSection(section);
@@ -286,7 +287,7 @@ function createShellController(deps) {
     doc.querySelectorAll("#shell-frames iframe").forEach((f) => f.classList.remove("active"));
     if (module) {
       lastModuleSection[module] = section;
-      loadTab(module, section, target, search);
+      loadTab(module, section, target, payload);
       frameFor(module)?.classList.add("active");
     }
     syncModuleLoader(false);

@@ -43,3 +43,13 @@ test('a late month load cannot replace history search results', async () => {
   assert.equal(getRendered()[0].description, history.description);
   assert.equal(controller.getEntries()[0].note, history.note);
 });
+
+test('concurrent requests for the same specific record share one load', async () => {
+  let loads = 0;
+  const { controller } = fixture({
+    getScope:()=> `work:${id}`,
+    loadRows:async ()=>{loads += 1;return {data:[],error:null};},
+  });
+  await Promise.all([controller.load(),controller.load()]);
+  assert.equal(loads,1);
+});
