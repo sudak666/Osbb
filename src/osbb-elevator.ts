@@ -1,3 +1,5 @@
+import { calendarMonthDays } from './osbb-calendar.ts';
+
 export interface ElevatorEntry {
     id: string;
     day: number;
@@ -9,6 +11,17 @@ export interface ElevatorEntry {
 export interface ElevatorEntryOptions {
     now?: Date;
     idSuffix?: string;
+}
+
+export function parseElevatorVisitDate(value: unknown, today = new Date()): Date | null {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''));
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]) - 1;
+    const day = Number(match[3]);
+    if (year < 2025 || year > 2030 || month < 0 || month > 11 || day < 1 || day > calendarMonthDays(year, month)) return null;
+    const date = new Date(year, month, day);
+    return date <= today ? date : null;
 }
 
 export function createElevatorEntry(

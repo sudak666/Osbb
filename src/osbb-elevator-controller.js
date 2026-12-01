@@ -1,5 +1,6 @@
 // Згенеровано з src/osbb-elevator-controller.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
-import { createElevatorEntry, elevatorEntriesFromResponse, removeElevatorEntry } from "./osbb-elevator.js";
+import { zeroBasedMonthKey } from "./osbb-calendar.js";
+import { createElevatorEntry, elevatorEntriesFromResponse, parseElevatorVisitDate, removeElevatorEntry } from "./osbb-elevator.js";
 function createOsbbElevatorController(options) {
   const {
     document,
@@ -10,16 +11,27 @@ function createOsbbElevatorController(options) {
     readOffline,
     writeOffline,
     fetchMonth,
-    upsertMonth,
+    writeMonth,
     render,
     showToast,
+    now = () => /* @__PURE__ */ new Date(),
     warn = console.error
   } = options;
   let entries = [];
-  const monthKey = () => `${getMonth().year}-${getMonth().month}`;
-  const offlineKey = () => `elevator_${getMonth().year}_${getMonth().month}`;
-  function publish() {
+  let visibleKey = "";
+  let loadRevision = 0;
+  let saving = false;
+  let draft = null;
+  function monthKey({ year, month } = getMonth()) {
+    return zeroBasedMonthKey(year, month);
+  }
+  const offlineKey = (key) => `elevator_${key.replace("-", "_")}`;
+  function publish(key, value) {
+    if (key !== monthKey()) return;
+    visibleKey = key;
+    entries = value;
     options.onEntriesChanged?.(entries);
+    render();
   }
   function setStatus(type, text) {
     const element = document.getElementById("elevator-sync-status");
@@ -31,77 +43,96 @@ function createOsbbElevatorController(options) {
     element.className = `journal-status-chip ${classes[type] || classes.ok}`;
     element.innerHTML = `<span class="material-symbols-rounded journal-inline-icon${spinning}" aria-hidden="true">${icon}</span>`;
   }
-  function saveOffline() {
-    writeOffline(storage, offlineKey(), entries);
+  function loadOffline(key) {
+    return elevatorEntriesFromResponse(readOffline(storage, offlineKey(key)));
   }
-  function loadOffline() {
-    return elevatorEntriesFromResponse(readOffline(storage, offlineKey()));
+  async function loadMonth(key) {
+    if (isPreview) return { entries: loadOffline(key), previous: null };
+    const response = await fetchMonth(key);
+    if (response.error) throw response.error;
+    return { entries: elevatorEntriesFromResponse(response.data?.data), previous: response.data?.updated_at ?? null };
   }
   async function init() {
-    setStatus("loading", '<span class="material-symbols-rounded journal-inline-icon is-spinning">progress_activity</span>');
-    const offline = loadOffline();
-    if (offline) {
-      entries = offline;
-      publish();
-      render();
-    }
-    if (isPreview) {
-      entries = offline || [];
-      publish();
-      setStatus("ok", "preview");
-      render();
-      return;
-    }
+    const key = monthKey();
+    const revision = ++loadRevision;
+    setStatus("loading", "progress_activity");
+    if (visibleKey !== key) publish(key, loadOffline(key));
     try {
-      const response = await fetchMonth(monthKey());
-      if (response.error && response.error.code !== "PGRST116") throw response.error;
-      entries = Array.isArray(response.data?.data) ? elevatorEntriesFromResponse(response.data.data) : offline || [];
-      saveOffline();
-      setStatus("ok", "check_circle");
+      const { entries: result } = await loadMonth(key);
+      if (revision !== loadRevision || key !== monthKey()) return;
+      writeOffline(storage, offlineKey(key), result);
+      setStatus("ok", isPreview ? "preview" : "check_circle");
+      publish(key, result);
     } catch (error) {
       warn("elevator load error:", error);
-      entries = offline || [];
+      if (revision !== loadRevision || key !== monthKey()) return;
       setStatus("error", "error");
+      publish(key, loadOffline(key));
     }
-    publish();
-    render();
   }
-  async function saveCloud() {
-    if (isPreview) return;
+  async function changeMonth(key, change) {
+    if (saving) return false;
+    saving = true;
+    setStatus("loading", "progress_activity");
     try {
-      const { error } = await upsertMonth({ month_key: monthKey(), data: entries });
-      if (error) throw error;
-      setStatus("ok", "check_circle");
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const { entries: current, previous } = await loadMonth(key);
+        const next = change(current);
+        if (!isPreview && next !== current) {
+          const { error, conflict } = await writeMonth({ month_key: key, data: next }, previous);
+          if (conflict) continue;
+          if (error) throw error;
+        }
+        writeOffline(storage, offlineKey(key), next);
+        if (key === monthKey()) {
+          loadRevision += 1;
+          publish(key, next);
+        }
+        setStatus("ok", isPreview ? "preview" : "check_circle");
+        return true;
+      }
+      throw new Error("Elevator month changed during save");
     } catch (error) {
       warn("elevator save error:", error);
       setStatus("error", "error");
-    }
-  }
-  function add(day, text) {
-    const entry = createElevatorEntry(day, text, getAuthor());
-    if (!entry) {
-      showToast("Опишіть, що зробив ліфтер");
+      showToast("Не вдалося зберегти зміни в журналі ліфтера. Спробуйте ще раз.");
       return false;
+    } finally {
+      saving = false;
     }
-    entries.push(entry);
-    saveOffline();
-    publish();
-    void saveCloud();
-    render();
-    showToast("Запис додано");
-    return true;
   }
-  function remove(id) {
-    const next = removeElevatorEntry(entries, id);
-    if (next.length === entries.length) return false;
-    entries = next;
-    saveOffline();
-    publish();
-    void saveCloud();
-    render();
-    return true;
+  async function add(rawDate, text) {
+    if (saving) return null;
+    const today = now();
+    const date = parseElevatorVisitDate(rawDate, today);
+    if (!date) {
+      showToast("Оберіть дату візиту не пізніше сьогодні.");
+      return null;
+    }
+    const entry = createElevatorEntry(date.getDate(), text, getAuthor(), { now: today });
+    if (!entry) {
+      showToast("Опишіть, що зробив ліфтер.");
+      return null;
+    }
+    const key = monthKey({ year: date.getFullYear(), month: date.getMonth() });
+    const draftKey = JSON.stringify([key, entry.day, entry.text, entry.createdBy]);
+    if (draft?.key !== draftKey) draft = { key: draftKey, entry };
+    const savedEntry = draft.entry;
+    const saved = await changeMonth(key, (current) => current.some((item) => item.id === savedEntry.id) ? current : [...current, savedEntry]);
+    if (!saved) return null;
+    draft = null;
+    showToast(`Запис додано за ${date.toLocaleDateString("uk-UA")}.`);
+    return date;
   }
-  return { add, getEntries: () => entries, init, loadOffline, remove, saveCloud, setStatus };
+  async function remove(id) {
+    const key = monthKey();
+    if (visibleKey !== key || !entries.some((entry) => entry.id === id)) return false;
+    return changeMonth(key, (current) => {
+      const next = removeElevatorEntry(current, id);
+      return next.length === current.length ? current : next;
+    });
+  }
+  return { add, init, remove };
 }
 export {
   createOsbbElevatorController
