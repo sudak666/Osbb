@@ -1,8 +1,9 @@
 // Згенеровано з src/shell-dashboard-actions.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
-import { escapeHtml } from "./app-security.js";
+import { escapeHtml, isUuid } from "./app-security.js";
 import { loadStoredStaffSession, OPERATOR_ROLES } from "./osbb-staff.js";
 import { buildIssuePayload } from "./sklad-movements.js";
 import { movementErrorMessage } from "./sklad-movements-controller.js";
+const issueAttemptKey = "osbb_dashboard_pending_issue";
 const roles = { electrician: "Електрик", janitor: "Двірник", plumber: "Сантехнік" };
 const attendanceFields = ["checkIn", "breakStart", "breakEnd", "checkOut"];
 const outline = "home-btn home-btn--outlined md-state-layer";
@@ -38,11 +39,33 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   let generation = 0;
   let pending = false;
   let submitDialog = null;
-  let issueAttempt = null;
+  let issueAttempt = readIssueAttempt();
   let ticketAttempt = null;
   let closeAttempt = null;
   let undoClose = null;
   let undoTimer;
+  function readIssueAttempt() {
+    try {
+      const saved = JSON.parse(document.defaultView?.sessionStorage.getItem(issueAttemptKey) ?? "null");
+      if (!saved || !isUuid(saved.id) || typeof saved.itemName !== "string" || typeof saved.unit !== "string") return null;
+      const payload = buildIssuePayload({ itemId: saved.itemId, quantity: saved.quantity, person: saved.person });
+      if (!payload.ok) return null;
+      const { itemId, quantity, person } = payload.value;
+      return { id: saved.id, itemId, quantity, person, itemName: saved.itemName, unit: saved.unit };
+    } catch {
+      return null;
+    }
+  }
+  function saveIssueAttempt(attempt) {
+    issueAttempt = attempt;
+    try {
+      const storage = document.defaultView?.sessionStorage;
+      if (attempt) storage?.setItem(issueAttemptKey, JSON.stringify(attempt));
+      else storage?.removeItem(issueAttemptKey);
+    } catch (error) {
+      warn("dashboard issue storage failed", error);
+    }
+  }
   function clearUndo() {
     clearTimeout(undoTimer);
     undoClose = null;
@@ -83,12 +106,12 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       pending = false;
     }
   }
-  function openDialog(card, title, body, label, submit) {
+  function openDialog(card, title, body, label, submit, cancelLabel = "Скасувати") {
     submitDialog = { card, submit };
     dialog.innerHTML = `<form class="home-dialog-form">
             <h2 id="home-action-title">${title}</h2>${body}
             <p class="home-action-message" data-action-message role="status"></p>
-            <div class="home-inline home-dialog-foot"><button type="button" class="${outline}" data-action-cancel>Скасувати</button>
+            <div class="home-inline home-dialog-foot"><button type="button" class="${outline}" data-action-cancel>${cancelLabel}</button>
             <button type="submit" class="${tonal}">${label}</button></div></form>`;
     if (!dialog.open) dialog.showModal();
     dialog.querySelector('input:not([type="radio"]):not([type="hidden"]), textarea')?.focus();
@@ -252,7 +275,50 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       (values) => updateTicket(ticket.id, String(values.get("role")), false, previousRole)
     );
   }
+  async function submitIssue(attempt, retry = false) {
+    const revision = generation;
+    const { id, itemId, quantity, person } = attempt;
+    const result = await client.rpcResult("issue_item", {
+      p_item_id: itemId,
+      p_qty: quantity,
+      p_person: person,
+      p_client_request_id: id
+    });
+    const rejected = result.error?.message?.match(/\b(insufficient_stock|item_not_found|invalid_quantity)\b/)?.[0];
+    if (!result.error || rejected) saveIssueAttempt(null);
+    if (revision !== generation) return;
+    if (result.error) {
+      if (rejected) {
+        if (retry) dialog.close();
+        throw new Error(rejected === "insufficient_stock" ? "Недостатній залишок для видачі." : movementErrorMessage(result.error));
+      }
+      if (!retry) openIssueRetry(attempt);
+      throw new Error("Підтвердження видачі ще не отримано. Спробуйте ще раз.");
+    }
+    dialog.close();
+    await refresh();
+    if (revision !== generation) return;
+    container.querySelector("[data-dashboard-issue]")?.focus();
+    setMessage("stock", "Видачу збережено.");
+  }
+  function openIssueRetry(attempt) {
+    openDialog(
+      "stock",
+      "Незавершена видача",
+      `<p><strong>${escapeHtml(attempt.itemName)}</strong> · ${attempt.quantity} ${escapeHtml(attempt.unit)}</p>
+            <p>Кому видано — ${escapeHtml(attempt.person)}</p>
+            <p class="home-muted">Повтор перевірить попередню видачу й покаже її результат.</p>`,
+      "Повторити видачу",
+      () => submitIssue(attempt, true),
+      "Закрити"
+    );
+    dialog.querySelector('button[type="submit"]')?.focus();
+  }
   function openIssue() {
+    if (issueAttempt) {
+      openIssueRetry(issueAttempt);
+      return;
+    }
     const items = getItems().filter((item) => item.quantity > 0).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "uk"));
     if (!items.length) {
       setMessage("stock", "На складі немає позицій для видачі.", true);
@@ -262,25 +328,14 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
             <fieldset class="home-options home-item-list"><legend>Товар</legend><div data-item-choices></div></fieldset>
             <label class="home-field">Кількість<input name="quantity" type="number" inputmode="decimal" min="0.001" step="any" required></label>
             <label class="home-field">Кому видано<input name="person" maxlength="200" required></label>`, "Видати", async (values) => {
-      const revision = generation;
       const payload = buildIssuePayload({ itemId: values.get("item"), quantity: values.get("quantity"), person: values.get("person") });
       if (!payload.ok) throw new Error("Оберіть товар і заповніть кількість та отримувача.");
       const { itemId, quantity, person } = payload.value;
-      const fields = { p_item_id: itemId, p_qty: quantity, p_person: person };
-      const key = JSON.stringify(fields);
-      if (issueAttempt?.key !== key) issueAttempt = { key, id: crypto.randomUUID() };
-      const result = await client.rpcResult("issue_item", { ...fields, p_client_request_id: issueAttempt.id });
-      if (revision !== generation) return;
-      if (result.error) {
-        if (result.error.message?.includes("insufficient_stock")) throw new Error("Недостатній залишок для видачі.");
-        throw new Error(movementErrorMessage(result.error));
-      }
-      issueAttempt = null;
-      dialog.close();
-      await refresh();
-      if (revision !== generation) return;
-      container.querySelector("[data-dashboard-issue]")?.focus();
-      setMessage("stock", "Видачу збережено.");
+      const item = items.find((entry) => Number(entry.id) === itemId);
+      if (!item) throw new Error("Товар не знайдено — оновіть список.");
+      const attempt = { id: crypto.randomUUID(), itemId, quantity, person, itemName: item.name || "Товар", unit: item.unit ?? "" };
+      saveIssueAttempt(attempt);
+      await submitIssue(attempt);
     });
     const search = dialog.querySelector("[data-item-search]");
     const choices = dialog.querySelector("[data-item-choices]");
@@ -463,7 +518,6 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       credentials = null;
       tickets = null;
       worksView = "active";
-      issueAttempt = null;
       ticketAttempt = null;
       closeAttempt = null;
       clearUndo();
