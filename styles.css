@@ -431,7 +431,9 @@ form.home-inline { align-items: end; }
 .home-attendance-row .home-row-main { min-width: 9rem; }
 .home-ticket { padding-block: 6px; }
 .home-ticket .home-row-main { min-width: 9rem; }
-.home-stock-details summary { width: fit-content; min-height: 32px; align-content: center; color: var(--home-secondary); cursor: pointer; }
+.home-stock-details summary { width: fit-content; list-style: none; color: var(--home-secondary); }
+.home-stock-details summary::-webkit-details-marker { display: none; }
+.home-stock-details[open] summary .material-symbols-rounded { transform: rotate(180deg); }
 .home-stock-details[open] { display: grid; gap: 8px; }
 .home-dialog-form { display: grid; gap: 14px; padding: 20px; }
 .home-dialog-form h2 { margin: 0; font-size: var(--app-font-headline); }
@@ -442,7 +444,7 @@ form.home-inline { align-items: end; }
 .home-choice input { flex: none; margin: 0; accent-color: var(--md-sys-color-primary); }
 .home-item-list [data-item-choices] { display: grid; gap: 6px; max-height: 28dvh; overflow: auto; padding: 3px; }
 .home-action-message { margin: 0; color: var(--home-secondary); font-size: var(--app-font-sm); }
-.home-action-message:empty { display: none; }
+.home-action-message:empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .home-action-message.is-error { color: var(--md-sys-color-error); }
 .home-error { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--md-sys-color-error, #b3261e); font-size: var(--app-font-sm); }
 .home-skel { display: flex; flex-direction: column; gap: 10px; }
@@ -456,6 +458,10 @@ form.home-inline { align-items: end; }
     .home-card { padding: 14px; }
 }
 .home-head-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; }
+.home-search-key { display: none; padding: 2px 5px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: var(--md-sys-shape-corner-extra-small); color: var(--home-secondary); font: inherit; font-size: var(--app-font-xs); white-space: nowrap; }
+@media (min-width: 768px) and (pointer: fine) {
+    .home-search-key { display: inline-block; }
+}
 .home-refresh-status { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; color: var(--home-secondary); font-size: var(--app-font-sm); }
 .home-refresh-status time { font-variant-numeric: tabular-nums; }
 .shell-quick-nav {
