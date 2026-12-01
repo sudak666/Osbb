@@ -2,18 +2,33 @@
 import { completedWorkEntriesFromResponse, validateCompletedWorkDraft } from "./osbb-completed-work.js";
 function createOsbbCompletedWorkController(options) {
   let entries = [];
+  let scope = "";
+  let revision = 0;
+  let status = "loading";
+  const getStatus = () => scope === options.getScope() ? status : "idle";
+  const getEntries = () => getStatus() === "ok" ? entries : [];
+  function publish(nextStatus) {
+    status = nextStatus;
+    options.setStatus(status);
+    options.render(getEntries());
+  }
   async function load() {
-    options.setStatus("loading");
+    const requested = options.getScope();
+    const request = ++revision;
+    const isCurrent = () => request === revision && requested === options.getScope();
+    scope = requested;
+    publish("loading");
     try {
-      const response = await options.loadRows();
+      const response = await options.loadRows(requested);
+      if (!isCurrent()) return [];
       if (response.error) throw response.error;
       entries = completedWorkEntriesFromResponse(response.data);
-      options.setStatus("ok");
-      options.render(entries);
+      publish("ok");
       return entries;
     } catch (error) {
+      if (!isCurrent()) return [];
       options.warn?.("completed work load error:", error);
-      options.setStatus("error");
+      publish("error");
       options.showToast("Не вдалося завантажити журнал робіт");
       return [];
     }
@@ -65,7 +80,7 @@ function createOsbbCompletedWorkController(options) {
     await load();
     return true;
   }
-  return { getEntries: () => entries, load, remove, save };
+  return { getEntries, getStatus, load, remove, save };
 }
 export {
   createOsbbCompletedWorkController

@@ -1527,39 +1527,70 @@
         const states = { loading:['is-loading','Синхронізація…'], ok:['is-ok','Синхронізовано'], error:['is-error','Помилка'] };
         const [className,label] = states[type] || states.ok; el.className = `journal-status-chip ${className}`; el.textContent = label;
     };
-    function completedWorkMonthEntries(entries) {
-        const prefix = `${currentYear}-${String(currentMonth + 1).padStart(2,'0')}-`;
-        return entries.filter(entry => entry.workDate.startsWith(prefix));
+    function completedWorkScope() {
+        return document.getElementById('completed-work-search')?.value.trim()
+            ? 'history' : `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+    }
+    async function loadCompletedWorkRows(scope) {
+        const pageSize = 200;
+        const rows = [];
+        for (let offset = 0; ; offset += pageSize) {
+            const query = db.from('completed_work').select('id,work_date,worker_role,description,note')
+                .order('work_date', {ascending:false}).order('id', {ascending:false}).limit(pageSize).offset(offset);
+            if (scope !== 'history') {
+                const [year, month] = scope.split('-').map(Number);
+                query.gte('work_date', `${scope}-01`).lte('work_date', `${scope}-${calendarMonthDays(year, month - 1)}`);
+            }
+            const {data, error} = await query;
+            if (error) return {data:null,error};
+            rows.push(...data);
+            if (data.length < pageSize || scope !== completedWorkScope()) return {data:rows,error:null};
+        }
     }
     function completedWorkRender(entries = completedWorkController.getEntries()) {
         const list = document.getElementById('completed-work-list'); if (!list) return;
-        const monthEntries = completedWorkMonthEntries(entries);
-        const filtered = filterCompletedWork(monthEntries, document.getElementById('completed-work-search')?.value, document.getElementById('completed-work-filter')?.value || 'all');
+        const status = completedWorkController.getStatus();
+        if (status === 'loading' || status === 'idle') {
+            list.setAttribute('aria-busy', 'true');
+            list.innerHTML = '<div class="completed-work-empty" aria-hidden="true"><span class="skel"></span></div>';
+            return;
+        }
+        list.removeAttribute('aria-busy');
+        const query = document.getElementById('completed-work-search')?.value.trim();
+        const filtered = filterCompletedWork(entries, query, document.getElementById('completed-work-filter')?.value || 'all');
         if (!filtered.length) {
-            const message = monthEntries.length ? 'За цими фільтрами робіт не знайдено' : 'За цей місяць записів немає';
+            const message = status === 'error' ? 'Не вдалося завантажити роботи. Спробуйте оновити журнал.'
+                : query ? 'За всі місяці робіт за цим запитом не знайдено'
+                : entries.length ? 'За цими фільтрами робіт не знайдено' : 'За цей місяць записів немає';
             list.innerHTML = `<div class="completed-work-empty"><span class="material-symbols-rounded" aria-hidden="true">task_alt</span><p>${message}</p></div>`;
             return;
         }
+        const dateOptions = query ? {day:'2-digit',month:'short',year:'numeric'} : {day:'2-digit',month:'short'};
         list.innerHTML = filtered.map(entry => `<article class="completed-work-card" data-completed-work-id="${escapeAttr(entry.id)}">
-            <div class="completed-work-meta"><strong>${escapeHtml(new Date(`${entry.workDate}T00:00:00`).toLocaleDateString('uk-UA',{day:'2-digit',month:'short'}))}</strong><span>${escapeHtml(completedWorkRoleLabels[entry.workerRole])}</span></div>
+            <div class="completed-work-meta"><strong>${escapeHtml(new Date(`${entry.workDate}T00:00:00`).toLocaleDateString('uk-UA',dateOptions))}</strong><span>${escapeHtml(completedWorkRoleLabels[entry.workerRole])}</span></div>
             <div class="completed-work-copy"><h3>${escapeHtml(entry.description)}</h3>${entry.note ? `<p>${escapeHtml(entry.note)}</p>` : ''}</div>
             <div class="completed-work-card-actions"><button type="button" class="journal-icon-btn md-state-layer" data-completed-work-action="edit" data-tip="Редагувати" aria-label="Редагувати запис"><span class="material-symbols-rounded" aria-hidden="true">edit</span></button><button type="button" class="journal-icon-btn md-state-layer" data-completed-work-action="delete" data-tip="Видалити" aria-label="Видалити запис"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button></div>
         </article>`).join('');
     }
     const completedWorkController = createOsbbCompletedWorkController({
-        loadRows:()=>{ const first=`${currentYear}-${String(currentMonth+1).padStart(2,'0')}-01`; const last=`${currentYear}-${String(currentMonth+1).padStart(2,'0')}-${String(calendarMonthDays(currentYear,currentMonth)).padStart(2,'0')}`; return db.from('completed_work').select('id,work_date,worker_role,description,note').gte('work_date',first).lte('work_date',last).order('work_date',{ascending:false}); },
+        getScope:completedWorkScope, loadRows:loadCompletedWorkRows,
         saveRow:args=>db.rpc('save_completed_work',args), deleteRow:args=>db.rpc('delete_completed_work',args),
         getSession:()=>staffSession, getPin:()=>staffPinCache, clearPin:()=>{staffPinCache=null;}, requestReauth:requestStaffReauth,
         render:completedWorkRender, setStatus:completedWorkStatus, showToast,
     });
     const completedWorkInitTab = () => completedWorkController.load();
+    function completedWorkSearchChanged() {
+        const status = completedWorkController.getStatus();
+        if (status === 'idle' || status === 'error') void completedWorkInitTab();
+        else completedWorkRender();
+    }
     function openCompletedWorkSearch(query) {
         const input = document.getElementById('completed-work-search');
         const role = document.getElementById('completed-work-filter');
         input.value = query;
         role.value = 'all';
         refreshEnhancedSelect(role);
-        completedWorkRender();
+        completedWorkSearchChanged();
         if (window.frameElement?.classList.contains('active')) {
             input.focus({ preventScroll: true });
             input.scrollIntoView({ block: 'center' });
@@ -1581,7 +1612,7 @@
             workerRole:document.getElementById('completed-work-role').value, description:document.getElementById('completed-work-description').value, note:document.getElementById('completed-work-note').value,
         }); if (saved) { completedWorkResetForm(); showToast('Роботу збережено'); } });
         document.getElementById('completed-work-cancel').addEventListener('click', completedWorkResetForm);
-        document.getElementById('completed-work-search').addEventListener('input',()=>completedWorkRender());
+        document.getElementById('completed-work-search').addEventListener('input',completedWorkSearchChanged);
         document.getElementById('completed-work-filter').addEventListener('change',()=>completedWorkRender());
         document.getElementById('completed-work-list').addEventListener('click', async event => {
             const action = event.target.closest('[data-completed-work-action]'); if (!action) return;
