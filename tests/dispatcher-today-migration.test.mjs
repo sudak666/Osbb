@@ -92,7 +92,7 @@ test('assigned tickets can be transferred and reopened without overwriting concu
       returns table(ok boolean, role text) language sql
       as $$ select attempt in ('7359', '4712'), case when attempt = '4712' then 'plumber' else 'dispatcher' end $$;
     `);
-    for (const filename of ['046_dispatcher_today.sql', '047_undo_dashboard_ticket.sql', '048_reassign_dashboard_ticket.sql']) {
+    for (const filename of ['046_dispatcher_today.sql', '047_undo_dashboard_ticket.sql', '048_reassign_dashboard_ticket.sql', '049_edit_dashboard_ticket.sql']) {
       await db.exec(readFileSync(new URL(`../sklad/supabase/${filename}`, import.meta.url), 'utf8'));
     }
     const operator = '10000000-0000-4000-8000-000000000001';
@@ -111,6 +111,9 @@ test('assigned tickets can be transferred and reopened without overwriting concu
     const reassign = (previous, next, pin = '7359') =>
       one('select reassign_dashboard_ticket($1, $2, $3, $4, $5) as value', [operator, pin, ticket, previous, next]);
     const start = () => one('select update_dashboard_ticket($1, $2, $3, null, true) as value', [operator, '7359', ticket]);
+    const edit = (beforeDescription, beforeLocation, description, location, pin = '7359') =>
+      one('select edit_dashboard_ticket($1, $2, $3, $4, $5, $6, $7) as value',
+        [operator, pin, ticket, beforeDescription, beforeLocation, description, location]);
     assert.equal(await create(), true);
     assert.equal(await start(), true);
     assert.equal(await reassign('plumber', 'electrician', '4712'), 'unauthorized');
@@ -121,14 +124,21 @@ test('assigned tickets can be transferred and reopened without overwriting concu
     assert.equal(await reassign('plumber', 'janitor'), 'conflict');
     assert.equal((await list())[0].worker_role, 'electrician');
     assert.equal(await start(), true);
+    assert.equal(await edit('Тече кран', '5 секція', 'Тече труба', '5 секція', '4712'), 'unauthorized');
+    assert.equal(await edit('Тече кран', '5 секція', '   ', '5 секція'), 'invalid');
+    assert.equal(await edit('Тече кран', '5 секція', 'Тече труба', '5 секція'), 'saved');
+    assert.equal(await edit('Тече кран', '5 секція', 'Тече труба', '5 секція'), 'saved');
+    assert.equal(await edit('Тече кран', '5 секція', 'Тече кран', '5 секція, 3 поверх'), 'saved');
+    assert.equal(await edit('Тече кран', '5 секція, 3 поверх', 'Тече стояк', 'Інше місце'), 'conflict');
     const active = await list();
-    assert.equal(active[0].started, true);
+    assert.deepEqual(active[0], { id:ticket, description:'Тече труба', location:'5 секція, 3 поверх', worker_role:'electrician', started:true });
     const closed = await close();
     assert.equal(closed.status, 'closed');
     assert.ok(Number.isFinite(Date.parse(closed.expires_at)));
     assert.deepEqual(await close(), closed);
     assert.deepEqual(await list(), []);
     assert.equal(await reassign('electrician', 'plumber'), 'conflict');
+    assert.equal(await edit('Тече труба', '5 секція, 3 поверх', 'Новий опис', '5 секція, 3 поверх'), 'conflict');
     assert.equal(await undo(token, otherOperator), 'unavailable');
     assert.equal(await undo(token, operator, '4712'), 'unauthorized');
     assert.equal(await undo(), 'restored');
