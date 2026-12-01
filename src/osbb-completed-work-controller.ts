@@ -2,10 +2,12 @@ import { completedWorkEntriesFromResponse, validateCompletedWorkDraft } from './
 import type { CompletedWorkDraft, CompletedWorkEntry } from './osbb-completed-work.ts';
 
 type ValidDraft = Exclude<ReturnType<typeof validateCompletedWorkDraft>, { error: string }>['value'];
+type LoadStatus = 'loading' | 'ok' | 'error';
 
 export interface OsbbCompletedWorkControllerOptions {
-    setStatus(state: 'loading' | 'ok' | 'error'): void;
-    loadRows(): PromiseLike<{ data: unknown; error: unknown }>;
+    setStatus(state: LoadStatus): void;
+    getScope(): string;
+    loadRows(scope: string): PromiseLike<{ data: unknown; error: unknown }>;
     render(entries: CompletedWorkEntry[]): void;
     showToast(message: string): void;
     warn?: (...args: unknown[]) => void;
@@ -19,11 +21,36 @@ export interface OsbbCompletedWorkControllerOptions {
 
 export function createOsbbCompletedWorkController(options: OsbbCompletedWorkControllerOptions) {
     let entries: CompletedWorkEntry[] = [];
+    let scope = '';
+    let revision = 0;
+    let status: LoadStatus = 'loading';
+    const getStatus = () => scope === options.getScope() ? status : 'idle';
+    const getEntries = () => getStatus() === 'ok' ? entries : [];
+    function publish(nextStatus: LoadStatus) {
+        status = nextStatus;
+        options.setStatus(status);
+        options.render(getEntries());
+    }
     async function load() {
-        options.setStatus('loading');
-        try { const response = await options.loadRows(); if (response.error) throw response.error;
-            entries = completedWorkEntriesFromResponse(response.data); options.setStatus('ok'); options.render(entries); return entries;
-        } catch (error) { options.warn?.('completed work load error:',error); options.setStatus('error'); options.showToast('Не вдалося завантажити журнал робіт'); return []; }
+        const requested = options.getScope();
+        const request = ++revision;
+        const isCurrent = () => request === revision && requested === options.getScope();
+        scope = requested;
+        publish('loading');
+        try {
+            const response = await options.loadRows(requested);
+            if (!isCurrent()) return [];
+            if (response.error) throw response.error;
+            entries = completedWorkEntriesFromResponse(response.data);
+            publish('ok');
+            return entries;
+        } catch (error) {
+            if (!isCurrent()) return [];
+            options.warn?.('completed work load error:', error);
+            publish('error');
+            options.showToast('Не вдалося завантажити журнал робіт');
+            return [];
+        }
     }
     async function save(draft: CompletedWorkDraft) {
         const checked = validateCompletedWorkDraft(draft) as { error?: string; value: ValidDraft };
@@ -46,5 +73,5 @@ export function createOsbbCompletedWorkController(options: OsbbCompletedWorkCont
         if (!ok) { options.clearPin(); options.showToast('Не вдалося видалити запис'); return false; }
         await load(); return true;
     }
-    return { getEntries:()=>entries, load, remove, save };
+    return { getEntries, getStatus, load, remove, save };
 }

@@ -108,6 +108,10 @@ function createSupabaseRestClient(options = {}) {
         state.filters.push(`limit=${value}`);
         return query;
       },
+      offset(value) {
+        state.filters.push(`offset=${value}`);
+        return query;
+      },
       single() {
         state.isSingle = true;
         return query;

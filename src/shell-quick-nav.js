@@ -10,7 +10,7 @@ function bindShellQuickNav(dialog, navigate) {
   ];
   const searches = [
     { section: "items", label: "Шукати в товарах", icon: "inventory_2", focus: "search" },
-    { section: "completed-work", label: "Шукати в роботах за вибраний місяць", icon: "task_alt", focus: "search" }
+    { section: "completed-work", label: "Шукати в роботах за всі місяці", icon: "task_alt", focus: "search" }
   ];
   const buttons = [...entries, ...searches].map(({ section, label, icon, focus }) => {
     const button = doc.createElement("button");

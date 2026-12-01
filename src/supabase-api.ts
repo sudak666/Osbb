@@ -41,6 +41,7 @@ export interface RestQuery<Row, Insert, Update, Result = Row[]> extends PromiseL
     lte(column: keyof Row & string, value: unknown): RestQuery<Row, Insert, Update, Result>;
     order(column: keyof Row & string, settings?: { ascending?: boolean }): RestQuery<Row, Insert, Update, Result>;
     limit(value: number): RestQuery<Row, Insert, Update, Result>;
+    offset(value: number): RestQuery<Row, Insert, Update, Result>;
     single(): RestQuery<Row, Insert, Update, Row | null>;
     maybeSingle(): RestQuery<Row, Insert, Update, Row | null>;
     insert(data: Insert | readonly Insert[]): RestQuery<Row, Insert, Update, Row[]>;
@@ -196,6 +197,7 @@ export function createSupabaseRestClient(options: SupabaseRestClientOptions = {}
                 return query;
             },
             limit(value: number) { state.filters.push(`limit=${value}`); return query; },
+            offset(value: number) { state.filters.push(`offset=${value}`); return query; },
             single() { state.isSingle = true; return query; },
             maybeSingle() { state.isSingle = true; state.isMaybeSingle = true; return query; },
             insert(data: unknown) { state.method = 'POST'; state.body = data; return query; },

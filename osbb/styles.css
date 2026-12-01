@@ -160,6 +160,7 @@ button svg.journal-inline-icon { display:block; }
 .completed-work-card p { margin:5px 0 0; color:var(--md-sys-color-on-surface-variant,var(--text-sub)); font-size:var(--app-font-sm); white-space:pre-wrap; }
 .completed-work-card-actions { display:flex; gap:4px; }
 .completed-work-empty { padding:36px 18px; border:1px dashed var(--md-sys-color-outline,var(--border)); border-radius:var(--md-sys-shape-corner-large,16px); color:var(--md-sys-color-on-surface-variant,var(--text-sub)); text-align:center; }
+.completed-work-empty .skel { display:block; width:min(180px,60%); height:16px; margin-inline:auto; }
 @media (max-width:700px) { .completed-work-form,.completed-work-toolbar { grid-template-columns:1fr; } .completed-work-form .is-wide { grid-column:auto; } .completed-work-card { grid-template-columns:1fr auto; } .completed-work-meta { grid-column:1; } .completed-work-copy { grid-column:1/-1; } .completed-work-card-actions { grid-column:2; grid-row:1; } }
 
 

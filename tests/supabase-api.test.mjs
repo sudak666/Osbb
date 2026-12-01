@@ -98,6 +98,8 @@ test('createSupabaseRestClient обмежує записи діапазоном 
   const client = createSupabaseRestClient({ supabaseUrl:'https://example.supabase.co', fetcher:async (url,init)=>{calls.push({url,init});return {ok:true,status:200,statusText:'OK',text:async()=> '[]'};} });
   await client.from('completed_work').select('id,work_date').gte('work_date','2026-08-01').lte('work_date','2026-08-31');
   assert.equal(calls[0].url,'https://example.supabase.co/rest/v1/completed_work?work_date=gte.2026-08-01&work_date=lte.2026-08-31&select=id,work_date');
+  await client.from('completed_work').select('id').order('work_date', { ascending:false }).order('id', { ascending:false }).limit(200).offset(200);
+  assert.equal(calls[1].url,'https://example.supabase.co/rest/v1/completed_work?order=work_date.desc,id.desc&limit=200&offset=200&select=id');
 });
 
 test('createSupabaseRestClient підтримує maybeSingle для необовʼязкових налаштувань', async () => {
