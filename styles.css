@@ -422,6 +422,9 @@ form.home-inline { align-items: end; }
 .home-field :is(input, textarea) { box-sizing: border-box; width: 100%; padding: 8px 12px; min-height: var(--app-control-height); color: var(--md-sys-color-on-surface); background: transparent; border: 1px solid var(--md-sys-color-outline); border-radius: var(--md-sys-shape-corner-medium); font: inherit; font-size: var(--app-font-base); }
 .home-field textarea { resize: vertical; }
 [data-dashboard-garbage] .home-field { max-width: 10rem; }
+[data-dashboard-garbage] input[type="number"] { appearance: textfield; }
+[data-dashboard-garbage] input[type="number"]::-webkit-inner-spin-button,
+[data-dashboard-garbage] input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .home-attendance-row, .home-ticket { flex-wrap: wrap; }
 .home-attendance-row { padding-block: 6px; }
 .home-attendance-row + .home-attendance-row, .home-ticket + .home-ticket { border-block-start: 1px solid var(--md-sys-color-outline-variant); }
