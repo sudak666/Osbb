@@ -79,7 +79,7 @@ test('dispatcher actions preserve the journals and close each ticket once', asyn
   }
 });
 
-test('a ticket closure can be undone once without overwriting journal changes', async () => {
+test('assigned tickets can be transferred and reopened without overwriting concurrent changes', async () => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -92,7 +92,7 @@ test('a ticket closure can be undone once without overwriting journal changes', 
       returns table(ok boolean, role text) language sql
       as $$ select attempt in ('7359', '4712'), case when attempt = '4712' then 'plumber' else 'dispatcher' end $$;
     `);
-    for (const filename of ['046_dispatcher_today.sql', '047_undo_dashboard_ticket.sql']) {
+    for (const filename of ['046_dispatcher_today.sql', '047_undo_dashboard_ticket.sql', '048_reassign_dashboard_ticket.sql']) {
       await db.exec(readFileSync(new URL(`../sklad/supabase/${filename}`, import.meta.url), 'utf8'));
     }
     const operator = '10000000-0000-4000-8000-000000000001';
@@ -108,8 +108,19 @@ test('a ticket closure can be undone once without overwriting journal changes', 
     const undo = (op = token, actor = operator, pin = '7359') =>
       one('select undo_dashboard_ticket_close($1, $2, $3, $4) as value', [actor, pin, ticket, op]);
     const create = () => one("select create_dashboard_ticket($1, $2, $3, 'Тече кран', '5 секція', 'plumber') as value", [operator, '7359', ticket]);
+    const reassign = (previous, next, pin = '7359') =>
+      one('select reassign_dashboard_ticket($1, $2, $3, $4, $5) as value', [operator, pin, ticket, previous, next]);
+    const start = () => one('select update_dashboard_ticket($1, $2, $3, null, true) as value', [operator, '7359', ticket]);
     assert.equal(await create(), true);
-    assert.equal(await one('select update_dashboard_ticket($1, $2, $3, null, true) as value', [operator, '7359', ticket]), true);
+    assert.equal(await start(), true);
+    assert.equal(await reassign('plumber', 'electrician', '4712'), 'unauthorized');
+    assert.equal(await reassign('plumber', 'plumber'), 'conflict');
+    assert.equal((await list())[0].started, true);
+    assert.equal(await reassign('plumber', 'electrician'), 'changed');
+    assert.deepEqual((await list())[0], { id: ticket, description: 'Тече кран', location: '5 секція', worker_role: 'electrician', started: false });
+    assert.equal(await reassign('plumber', 'janitor'), 'conflict');
+    assert.equal((await list())[0].worker_role, 'electrician');
+    assert.equal(await start(), true);
     const active = await list();
     assert.equal(active[0].started, true);
     const closed = await close();
@@ -117,6 +128,7 @@ test('a ticket closure can be undone once without overwriting journal changes', 
     assert.ok(Number.isFinite(Date.parse(closed.expires_at)));
     assert.deepEqual(await close(), closed);
     assert.deepEqual(await list(), []);
+    assert.equal(await reassign('electrician', 'plumber'), 'conflict');
     assert.equal(await undo(token, otherOperator), 'unavailable');
     assert.equal(await undo(token, operator, '4712'), 'unauthorized');
     assert.equal(await undo(), 'restored');

@@ -172,7 +172,7 @@ function renderWorks(data, monthName, state) {
       const id = escapeHtml(ticket.id);
       const status = ticket.started ? "В роботі" : ticket.worker_role ? "Передано" : "Без виконавця";
       const worker = ticket.worker_role ? ` · ${escapeHtml(ROLE_LABELS[ticket.worker_role])}` : "";
-      const buttons = ticket.worker_role ? (ticket.started ? "" : actionButton("Взяти в роботу", `data-ticket-start="${id}"`)) + actionButton("Готово", `data-ticket-done="${id}"`) : actionButton("Призначити", `data-ticket-assign="${id}"`);
+      const buttons = ticket.worker_role ? actionButton("Змінити виконавця", `data-ticket-reassign="${id}"`, "text", "edit") + (ticket.started ? "" : actionButton("Взяти в роботу", `data-ticket-start="${id}"`)) + actionButton("Готово", `data-ticket-done="${id}"`) : actionButton("Призначити", `data-ticket-assign="${id}"`);
       return `<li class="home-row home-ticket">
                     <span class="home-row-main"><strong>${escapeHtml(ticket.description)}</strong><small>${escapeHtml(ticket.location)} · ${status}${worker}</small></span>
                     <div class="home-inline">${buttons}</div>
