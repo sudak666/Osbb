@@ -28,8 +28,8 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   let submitDialog = null;
   let issueAttempt = null;
   let ticketAttempt = null;
-  function setMessage(text, error = false) {
-    const target = dialog.open ? dialog.querySelector("[data-action-message]") : container.querySelector(".home-report-status");
+  function setMessage(card, text, error = false) {
+    const target = dialog.open ? dialog.querySelector("[data-action-message]") : container.querySelector(`#home-card-${card} [data-action-message]`);
     if (!target) return;
     target.textContent = text;
     target.classList.toggle("is-error", error);
@@ -39,7 +39,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     if (result.error) throw result.error;
     return result.data;
   }
-  async function run(task) {
+  async function run(card, task, progress = "Зберігаю…") {
     if (pending) return;
     const revision = generation;
     const current = () => generation === revision;
@@ -48,20 +48,20 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     const submit = dialog.querySelector('button[type="submit"]');
     if (submit && dialog.open) submit.disabled = true;
     if (active instanceof HTMLButtonElement && container.contains(active)) active.setAttribute("aria-disabled", "true");
-    setMessage("Зберігаю…");
+    setMessage(card, progress);
     try {
       await task(current);
     } catch (error) {
       warn("dashboard action failed", error instanceof Error ? error.message : error?.code);
-      if (current()) setMessage(error instanceof Error ? error.message : "Не вдалося виконати дію. Спробуйте ще раз.", true);
+      if (current()) setMessage(card, error instanceof Error ? error.message : "Не вдалося виконати дію. Спробуйте ще раз.", true);
     } finally {
       if (submit) submit.disabled = false;
       if (active instanceof HTMLButtonElement && container.contains(active)) active.removeAttribute("aria-disabled");
       pending = false;
     }
   }
-  function openDialog(title, body, label, submit) {
-    submitDialog = submit;
+  function openDialog(card, title, body, label, submit) {
+    submitDialog = { card, submit };
     dialog.innerHTML = `<form class="home-dialog-form">
             <h2 id="home-action-title">${title}</h2>${body}
             <p class="home-action-message" data-action-message role="status"></p>
@@ -72,10 +72,10 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   }
   dialog.addEventListener("submit", (event) => {
     event.preventDefault();
-    const submit = submitDialog;
-    if (!submit || !(event.target instanceof HTMLFormElement)) return;
+    const action = submitDialog;
+    if (!action || !(event.target instanceof HTMLFormElement)) return;
     const values = new FormData(event.target);
-    void run(() => submit(values));
+    void run(action.card, () => action.submit(values));
   });
   dialog.addEventListener("click", (event) => {
     if (!pending && event.target?.closest("[data-action-cancel]")) dialog.close();
@@ -106,16 +106,16 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       if (create) openTicket();
       return;
     }
-    await run(async (current) => {
+    await run("works", async (current) => {
       const staff = await rpc("list_osbb_staff", {});
       if (!current()) return;
       const operators = (staff ?? []).filter((person) => OPERATOR_ROLES.includes(person.role));
       if (!operators.length) throw new Error("Немає доступних облікових записів диспетчера.");
-      setMessage("");
+      setMessage("works", "");
       const existing = document.defaultView ? loadStoredStaffSession(document.defaultView.sessionStorage) : null;
       const preferred = operators.find((person) => person.id === existing?.id) ?? operators[0];
       const accounts = operators.length === 1 ? `<p class="home-muted">${escapeHtml(preferred.full_name)}</p><input type="hidden" name="operator" value="${escapeHtml(preferred.id)}">` : `<fieldset class="home-options"><legend>Обліковий запис</legend>${operators.map((person) => radio("operator", person.id, person.full_name, person.id === preferred.id)).join("")}</fieldset>`;
-      openDialog("Доступ до заявок", accounts + '<label class="home-field">Персональний PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required></label>', "Підтвердити", async (values) => {
+      openDialog("works", "Доступ до заявок", accounts + '<label class="home-field">Персональний PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required></label>', "Підтвердити", async (values) => {
         const auth = { p_staff_id: String(values.get("operator")), attempt: String(values.get("pin")) };
         const list = await ticketList(auth);
         if (!current()) return;
@@ -130,10 +130,10 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
           container.querySelector('[data-works-view="active"]')?.focus();
         }
       });
-    });
+    }, "Завантажую…");
   }
   function openTicket() {
-    openDialog("Нова заявка", `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
+    openDialog("works", "Нова заявка", `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
             <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" required></label>
             <fieldset class="home-options"><legend>Кому передано</legend>${radio("role", "", "Ще не передано", true)}${workerOptions}</fieldset>`, "Зберегти заявку", async (values) => {
       const auth = credentials;
@@ -156,8 +156,8 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       worksView = "active";
       dialog.close();
       viewChanged();
-      container.querySelector("[data-dashboard-ticket]")?.focus();
-      setMessage("Заявку збережено.");
+      container.querySelector('[data-works-view="active"]')?.focus();
+      setMessage("works", "Заявку збережено.");
     });
   }
   async function updateTicket(id, role, starts) {
@@ -174,15 +174,15 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     if (dialog.open) dialog.close();
     viewChanged();
     container.querySelector('[data-works-view="active"]')?.focus();
-    setMessage(starts ? "Заявка в роботі." : "Виконавця призначено.");
+    setMessage("works", starts ? "Заявка в роботі." : "Виконавця призначено.");
   }
   function openIssue() {
     const items = getItems().filter((item) => item.quantity > 0).sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "", "uk"));
     if (!items.length) {
-      setMessage("На складі немає позицій для видачі.", true);
+      setMessage("stock", "На складі немає позицій для видачі.", true);
       return;
     }
-    openDialog("Видача зі складу", `<label class="home-field">Знайти товар<input type="search" data-item-search autocomplete="off"></label>
+    openDialog("stock", "Видача зі складу", `<label class="home-field">Знайти товар<input type="search" data-item-search autocomplete="off"></label>
             <fieldset class="home-options home-item-list"><legend>Товар</legend><div data-item-choices></div></fieldset>
             <label class="home-field">Кількість<input name="quantity" type="number" inputmode="decimal" min="0.001" step="any" required></label>
             <label class="home-field">Кому видано<input name="person" maxlength="200" required></label>`, "Видати", async (values) => {
@@ -204,7 +204,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       await refresh();
       if (revision !== generation) return;
       container.querySelector("[data-dashboard-issue]")?.focus();
-      setMessage("Видачу збережено.");
+      setMessage("stock", "Видачу збережено.");
     });
     const search = dialog.querySelector("[data-item-search]");
     const choices = dialog.querySelector("[data-item-choices]");
@@ -222,7 +222,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     if (!button || pending) return;
     const { attendanceAction, role, worksView: nextView, ticketAssign, ticketStart, ticketDone } = button.dataset;
     if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
-      void run(async (current) => {
+      void run("attendance", async (current) => {
         const date = now();
         if (dateKey(date) !== container.querySelector(".home-wrap")?.dataset.dashboardDate) {
           await refresh();
@@ -241,7 +241,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
         const next = container.querySelector(`[data-attendance-action][data-role="${role}"]`) ?? container.querySelector("#home-card-attendance [data-dashboard-go]");
         next?.focus();
         if (!ok) throw new Error("Відмітку не внесено. Перевірте поточний стан і час у табелі.");
-        setMessage("Відмітку збережено.");
+        setMessage("attendance", "Відмітку збережено.");
       });
     } else if (button.hasAttribute("data-garbage-edit")) {
       const form = container.querySelector("[data-dashboard-garbage]");
@@ -258,16 +258,17 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       viewChanged();
     } else if (ticketAssign && credentials) {
       openDialog(
+        "works",
         "Призначити виконавця",
         `<fieldset class="home-options"><legend>Кому передати</legend>${workerOptions}</fieldset>`,
         "Передати",
         (values) => updateTicket(ticketAssign, String(values.get("role")), false)
       );
     } else if (ticketStart && credentials) {
-      void run(() => updateTicket(ticketStart, null, true));
+      void run("works", () => updateTicket(ticketStart, null, true));
     } else if (ticketDone && credentials) {
       const auth = credentials;
-      void run(async (current) => {
+      void run("works", async (current) => {
         const ok = await rpc("complete_dashboard_ticket", { ...auth, p_id: ticketDone });
         if (!current()) return;
         if (!ok) rejectCredentials();
@@ -278,7 +279,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
         await refresh();
         if (!current()) return;
         container.querySelector('[data-works-view="active"]')?.focus();
-        setMessage("Заявку перенесено у виконані.");
+        setMessage("works", "Заявку перенесено у виконані.");
       });
     }
   });
@@ -288,7 +289,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     event.preventDefault();
     if (pending || !form.reportValidity()) return;
     const count = Number(new FormData(form).get("bins"));
-    void run(async (current) => {
+    void run("garbage", async (current) => {
       const date = now();
       if (dateKey(date) !== container.querySelector(".home-wrap")?.dataset.dashboardDate) {
         await refresh();
@@ -305,7 +306,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       await refresh();
       if (!current()) return;
       container.querySelector("[data-garbage-edit]")?.focus();
-      setMessage("Запис про вивіз сміття збережено.");
+      setMessage("garbage", "Запис про вивіз сміття збережено.");
     });
   });
   async function reloadTickets() {

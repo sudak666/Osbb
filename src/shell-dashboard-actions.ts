@@ -13,6 +13,8 @@ export interface DashboardTicket {
     started: boolean;
 }
 
+type ActionCard = 'works' | 'stock' | 'attendance' | 'garbage';
+
 interface ActionsOptions {
     container: HTMLElement;
     client: Pick<SupabaseRestClient, 'rpcResult'>;
@@ -51,14 +53,14 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
     let worksView: 'active' | 'done' = 'active';
     let generation = 0;
     let pending = false;
-    let submitDialog: ((values: FormData) => Promise<void>) | null = null;
+    let submitDialog: { card: ActionCard; submit: (values: FormData) => Promise<void> } | null = null;
     let issueAttempt: { key: string; id: string } | null = null;
     let ticketAttempt: { key: string; id: string } | null = null;
 
-    function setMessage(text: string, error = false) {
+    function setMessage(card: ActionCard, text: string, error = false) {
         const target = dialog.open
             ? dialog.querySelector<HTMLElement>('[data-action-message]')
-            : container.querySelector<HTMLElement>('.home-report-status');
+            : container.querySelector<HTMLElement>(`#home-card-${card} [data-action-message]`);
         if (!target) return;
         target.textContent = text;
         target.classList.toggle('is-error', error);
@@ -70,7 +72,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         return result.data;
     }
 
-    async function run(task: (current: () => boolean) => Promise<void>) {
+    async function run(card: ActionCard, task: (current: () => boolean) => Promise<void>, progress = 'Зберігаю…') {
         if (pending) return;
         const revision = generation;
         const current = () => generation === revision;
@@ -79,12 +81,12 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
         if (submit && dialog.open) submit.disabled = true;
         if (active instanceof HTMLButtonElement && container.contains(active)) active.setAttribute('aria-disabled', 'true');
-        setMessage('Зберігаю…');
+        setMessage(card, progress);
         try {
             await task(current);
         } catch (error) {
             warn('dashboard action failed', error instanceof Error ? error.message : (error as { code?: string })?.code);
-            if (current()) setMessage(error instanceof Error ? error.message : 'Не вдалося виконати дію. Спробуйте ще раз.', true);
+            if (current()) setMessage(card, error instanceof Error ? error.message : 'Не вдалося виконати дію. Спробуйте ще раз.', true);
         } finally {
             if (submit) submit.disabled = false;
             if (active instanceof HTMLButtonElement && container.contains(active)) active.removeAttribute('aria-disabled');
@@ -92,8 +94,8 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         }
     }
 
-    function openDialog(title: string, body: string, label: string, submit: (values: FormData) => Promise<void>) {
-        submitDialog = submit;
+    function openDialog(card: ActionCard, title: string, body: string, label: string, submit: (values: FormData) => Promise<void>) {
+        submitDialog = { card, submit };
         dialog.innerHTML = `<form class="home-dialog-form">
             <h2 id="home-action-title">${title}</h2>${body}
             <p class="home-action-message" data-action-message role="status"></p>
@@ -105,10 +107,10 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
 
     dialog.addEventListener('submit', event => {
         event.preventDefault();
-        const submit = submitDialog;
-        if (!submit || !(event.target instanceof HTMLFormElement)) return;
+        const action = submitDialog;
+        if (!action || !(event.target instanceof HTMLFormElement)) return;
         const values = new FormData(event.target);
-        void run(() => submit(values));
+        void run(action.card, () => action.submit(values));
     });
     dialog.addEventListener('click', event => {
         if (!pending && (event.target as Element | null)?.closest('[data-action-cancel]')) dialog.close();
@@ -141,18 +143,18 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             if (create) openTicket();
             return;
         }
-        await run(async current => {
+        await run('works', async current => {
             const staff = await rpc<Array<{ id: string; full_name: string; role: typeof OPERATOR_ROLES[number] }>>('list_osbb_staff', {});
             if (!current()) return;
             const operators = (staff ?? []).filter(person => OPERATOR_ROLES.includes(person.role));
             if (!operators.length) throw new Error('Немає доступних облікових записів диспетчера.');
-            setMessage('');
+            setMessage('works', '');
             const existing = document.defaultView ? loadStoredStaffSession(document.defaultView.sessionStorage) : null;
             const preferred = operators.find(person => person.id === existing?.id) ?? operators[0];
             const accounts = operators.length === 1
                 ? `<p class="home-muted">${escapeHtml(preferred.full_name)}</p><input type="hidden" name="operator" value="${escapeHtml(preferred.id)}">`
                 : `<fieldset class="home-options"><legend>Обліковий запис</legend>${operators.map(person => radio('operator', person.id, person.full_name, person.id === preferred.id)).join('')}</fieldset>`;
-            openDialog('Доступ до заявок', accounts + '<label class="home-field">Персональний PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required></label>', 'Підтвердити', async values => {
+            openDialog('works', 'Доступ до заявок', accounts + '<label class="home-field">Персональний PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required></label>', 'Підтвердити', async values => {
                 const auth = { p_staff_id: String(values.get('operator')), attempt: String(values.get('pin')) };
                 const list = await ticketList(auth);
                 if (!current()) return;
@@ -167,11 +169,11 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
                     container.querySelector<HTMLElement>('[data-works-view="active"]')?.focus();
                 }
             });
-        });
+        }, 'Завантажую…');
     }
 
     function openTicket() {
-        openDialog('Нова заявка', `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
+        openDialog('works', 'Нова заявка', `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
             <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" required></label>
             <fieldset class="home-options"><legend>Кому передано</legend>${radio('role', '', 'Ще не передано', true)}${workerOptions}</fieldset>`, 'Зберегти заявку', async values => {
             const auth = credentials;
@@ -194,8 +196,8 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             worksView = 'active';
             dialog.close();
             viewChanged();
-            container.querySelector<HTMLElement>('[data-dashboard-ticket]')?.focus();
-            setMessage('Заявку збережено.');
+            container.querySelector<HTMLElement>('[data-works-view="active"]')?.focus();
+            setMessage('works', 'Заявку збережено.');
         });
     }
 
@@ -213,13 +215,13 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         if (dialog.open) dialog.close();
         viewChanged();
         container.querySelector<HTMLElement>('[data-works-view="active"]')?.focus();
-        setMessage(starts ? 'Заявка в роботі.' : 'Виконавця призначено.');
+        setMessage('works', starts ? 'Заявка в роботі.' : 'Виконавця призначено.');
     }
 
     function openIssue() {
         const items = getItems().filter(item => item.quantity > 0).sort((a, b) => (a.name ?? '').localeCompare(b.name ?? '', 'uk'));
-        if (!items.length) { setMessage('На складі немає позицій для видачі.', true); return; }
-        openDialog('Видача зі складу', `<label class="home-field">Знайти товар<input type="search" data-item-search autocomplete="off"></label>
+        if (!items.length) { setMessage('stock', 'На складі немає позицій для видачі.', true); return; }
+        openDialog('stock', 'Видача зі складу', `<label class="home-field">Знайти товар<input type="search" data-item-search autocomplete="off"></label>
             <fieldset class="home-options home-item-list"><legend>Товар</legend><div data-item-choices></div></fieldset>
             <label class="home-field">Кількість<input name="quantity" type="number" inputmode="decimal" min="0.001" step="any" required></label>
             <label class="home-field">Кому видано<input name="person" maxlength="200" required></label>`, 'Видати', async values => {
@@ -241,7 +243,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             await refresh();
             if (revision !== generation) return;
             container.querySelector<HTMLElement>('[data-dashboard-issue]')?.focus();
-            setMessage('Видачу збережено.');
+            setMessage('stock', 'Видачу збережено.');
         });
         const search = dialog.querySelector<HTMLInputElement>('[data-item-search]')!;
         const choices = dialog.querySelector<HTMLElement>('[data-item-choices]')!;
@@ -261,7 +263,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         if (!button || pending) return;
         const { attendanceAction, role, worksView: nextView, ticketAssign, ticketStart, ticketDone } = button.dataset;
         if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
-            void run(async current => {
+            void run('attendance', async current => {
                 const date = now();
                 if (dateKey(date) !== container.querySelector<HTMLElement>('.home-wrap')?.dataset.dashboardDate) {
                     await refresh();
@@ -277,7 +279,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
                     ?? container.querySelector<HTMLElement>('#home-card-attendance [data-dashboard-go]');
                 next?.focus();
                 if (!ok) throw new Error('Відмітку не внесено. Перевірте поточний стан і час у табелі.');
-                setMessage('Відмітку збережено.');
+                setMessage('attendance', 'Відмітку збережено.');
             });
         } else if (button.hasAttribute('data-garbage-edit')) {
             const form = container.querySelector<HTMLFormElement>('[data-dashboard-garbage]');
@@ -290,13 +292,13 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             worksView = nextView;
             viewChanged();
         } else if (ticketAssign && credentials) {
-            openDialog('Призначити виконавця', `<fieldset class="home-options"><legend>Кому передати</legend>${workerOptions}</fieldset>`,
+            openDialog('works', 'Призначити виконавця', `<fieldset class="home-options"><legend>Кому передати</legend>${workerOptions}</fieldset>`,
                 'Передати', values => updateTicket(ticketAssign, String(values.get('role')), false));
         } else if (ticketStart && credentials) {
-            void run(() => updateTicket(ticketStart, null, true));
+            void run('works', () => updateTicket(ticketStart, null, true));
         } else if (ticketDone && credentials) {
             const auth = credentials;
-            void run(async current => {
+            void run('works', async current => {
                 const ok = await rpc<boolean>('complete_dashboard_ticket', { ...auth, p_id: ticketDone });
                 if (!current()) return;
                 if (!ok) rejectCredentials();
@@ -307,7 +309,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
                 await refresh();
                 if (!current()) return;
                 container.querySelector<HTMLElement>('[data-works-view="active"]')?.focus();
-                setMessage('Заявку перенесено у виконані.');
+                setMessage('works', 'Заявку перенесено у виконані.');
             });
         }
     });
@@ -318,7 +320,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
         event.preventDefault();
         if (pending || !form.reportValidity()) return;
         const count = Number(new FormData(form).get('bins'));
-        void run(async current => {
+        void run('garbage', async current => {
             const date = now();
             if (dateKey(date) !== container.querySelector<HTMLElement>('.home-wrap')?.dataset.dashboardDate) {
                 await refresh();
@@ -332,7 +334,7 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             await refresh();
             if (!current()) return;
             container.querySelector<HTMLElement>('[data-garbage-edit]')?.focus();
-            setMessage('Запис про вивіз сміття збережено.');
+            setMessage('garbage', 'Запис про вивіз сміття збережено.');
         });
     });
 

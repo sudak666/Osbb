@@ -103,9 +103,10 @@ const skeleton = '<div class="home-skel" aria-hidden="true"><span class="skel"><
 const failed = '<p class="home-error">' + icon("cloud_off") + "Не вдалося завантажити. Перевірте мережу й оновіть.</p>";
 const actionButton = (label, attrs, tone = "outlined", glyph = "") => `<button type="button" class="home-btn home-btn--${tone} md-state-layer" ${attrs}>${glyph ? icon(glyph) : ""}<span>${label}</span></button>`;
 function card(id, title, iconName, body, footer = "") {
+  const feedback = id === "elevator" ? "" : '<p class="home-action-message" data-action-message role="status"></p>';
   return `<article class="home-card" id="home-card-${id}">
         <header class="home-card-head"><span class="home-card-icon">${icon(iconName)}</span><h2>${escapeHtml(title)}</h2></header>
-        <div class="home-card-body">${body}</div>${footer ? `<footer class="home-card-foot">${footer}</footer>` : ""}
+        <div class="home-card-body">${body}${feedback}</div>${footer ? `<footer class="home-card-foot">${footer}</footer>` : ""}
     </article>`;
 }
 function renderAttendance(data, canEdit) {
@@ -148,7 +149,13 @@ function renderStock(data, canEdit) {
             <span class="home-qty">−${escapeHtml(quantityLabel)}</span></li>`;
   }).join("")}</ul>` : '<p class="home-muted">Сьогодні видач ще не було.</p>';
   const issue = canEdit ? `<div>${actionButton("Видати зі складу", "data-dashboard-issue", "tonal", "add")}</div>` : "";
-  return card("stock", "Склад · видача", "inventory_2", issue + '<h3 class="home-subhead">Видачі сьогодні</h3>' + list + `<details class="home-stock-details"><summary>Залишки складу</summary>${metrics}</details>`, go("items", "Відкрити склад", "chevron_right", "text"));
+  return card(
+    "stock",
+    "Склад · видача",
+    "inventory_2",
+    issue + '<h3 class="home-subhead">Видачі сьогодні</h3>' + list + `<details class="home-stock-details"><summary class="home-btn home-btn--text md-state-layer">${icon("expand_more")}<span>Залишки складу</span></summary>${metrics}</details>`,
+    go("items", "Відкрити склад", "chevron_right", "text")
+  );
 }
 function renderWorks(data, monthName, state) {
   const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton("В роботі", `data-works-view="active" aria-pressed="${state.worksView === "active"}"`)}${actionButton("Виконані", `data-works-view="done" aria-pressed="${state.worksView === "done"}"`)}</div>` : "";
@@ -178,7 +185,7 @@ function renderWorks(data, monthName, state) {
 function renderElevator(data, now) {
   if (data.state !== "ok") return card("elevator", "Ліфтер", "elevator", data.state === "loading" ? skeleton : failed);
   const visit = data.value;
-  const body = visit ? `<p class="home-status">${icon("history")}<span>Останній приїзд: <strong>${escapeHtml(formatShortDate(visit.date))}</strong> (${daysAgo(visit.date, now)})</span></p>${visit.text ? `<p class="home-muted">${escapeHtml(visit.text)}</p>` : ""}` : '<p class="home-muted">За цей і минулий місяць приїздів не записано.</p>';
+  const body = visit ? `<p class="home-status">${icon("history")}<span>Останній приїзд: <strong>${escapeHtml(formatShortDate(visit.date, visit.date.getFullYear() !== now.getFullYear()))}</strong> (${daysAgo(visit.date, now)})</span></p>${visit.text ? `<p class="home-muted">${escapeHtml(visit.text)}</p>` : ""}` : '<p class="home-muted">За цей і минулий місяць приїздів не записано.</p>';
   return card("elevator", "Ліфтер", "elevator", body, go("completed-work", "Журнал ліфтера", "chevron_right", "text", "elevator"));
 }
 function renderRefreshStatus(now, status) {
@@ -186,7 +193,7 @@ function renderRefreshStatus(now, status) {
   const dateLabel = date && isoDate(date) !== isoDate(now) ? `${date.toLocaleDateString("uk-UA", { day: "numeric", month: "long" })}, ` : "";
   return `<div class="home-refresh-status" role="status">${date ? `<span>Дані оновлено <time datetime="${date.toISOString()}">${escapeHtml(dateLabel)}${formatClock(date)}</time></span>` : ""}${status.message ? `<span>${escapeHtml(status.message)}</span>` : ""}</div>`;
 }
-function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }, actions) {
+function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }, actions, searchShortcut = "Ctrl+K") {
   const monthName = MONTHS_NOMINATIVE[now.getMonth()] ?? "";
   const reportMonths = [0, -1].map((offset) => {
     const period = new Date(now.getFullYear(), now.getMonth() + offset, 1);
@@ -198,7 +205,7 @@ function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }, ac
             <div><p class="home-date">${escapeHtml(formatLongDate(now))}</p><h1>Сьогодні</h1>${renderRefreshStatus(now, refreshStatus)}</div>
             <div class="home-head-actions">
                 ${actions ? actionButton("Нова заявка", "data-dashboard-ticket", "filled", "add") : ""}
-                ${actionButton("Пошук", 'data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K" data-tip="Швидкий пошук (Ctrl+K)"', "outlined", "search")}
+                <button type="button" class="home-btn home-btn--outlined md-state-layer" data-quick-nav-open aria-haspopup="dialog" aria-controls="shell-quick-nav" aria-keyshortcuts="Control+K Meta+K">${icon("search")}<span>Пошук</span><kbd class="home-search-key" aria-hidden="true">${searchShortcut}</kbd></button>
                 ${actionButton("Звіт для керівництва", "data-dashboard-management-report", "outlined", "article")}
                 <details class="home-export">
                     <summary class="home-btn home-btn--outlined md-state-layer">${icon("summarize")}<span>Excel</span>${icon("expand_more")}</summary>
@@ -222,6 +229,7 @@ const isoDate = (date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${p
 const formatClock = (date) => Number.isNaN(date.getTime()) ? "" : `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 function createShellDashboard(options) {
   const { container, client } = options;
+  const searchShortcut = /^Mac/.test(container.ownerDocument.defaultView?.navigator.platform ?? "") ? "⌘K" : "Ctrl+K";
   const clock = options.now ?? (() => /* @__PURE__ */ new Date());
   const warn = options.warn ?? console.warn;
   const REFRESH_AFTER_MS = 6e4;
@@ -296,7 +304,7 @@ function createShellDashboard(options) {
     dashboardView = { data, now, status };
     const active = container.ownerDocument.activeElement;
     const focus = active?.matches("[data-dashboard-refresh]") ? "[data-dashboard-refresh]" : active?.matches("[data-works-view]") ? `[data-works-view="${actions.worksView}"]` : "";
-    container.innerHTML = renderDashboard(data, now, status, actions);
+    container.innerHTML = renderDashboard(data, now, status, actions, searchShortcut);
     if (focus) container.querySelector(focus)?.focus({ preventScroll: true });
   }
   async function load() {
