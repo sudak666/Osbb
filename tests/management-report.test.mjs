@@ -60,6 +60,18 @@ test('rendered report escapes text and respects section toggles', () => {
   assert.match(day, /Вивезено о 05:55, баків: 11/);
 });
 
+test('garbage KPI inflects the bin count for day and longer periods', () => {
+  const date = new Date(2026, 10, 17);
+  const period = reportPeriod('day', date);
+  const section = new Set(['garbage']);
+  const model = buildManagementReport(period, source, date);
+  assert.match(renderManagementReport(model, section), /<strong>3<\/strong><span>баки вивезено<\/span>/);
+  for (const [count, noun] of [[0, 'баків'], [1, 'бак'], [3, 'баки'], [11, 'баків'], [21, 'бак'], [153, 'баки']]) {
+    const html = renderManagementReport({ ...model, period: reportPeriod('month', date), garbageBins: count }, section);
+    assert.ok(html.includes(`<strong>${count}</strong><span>${noun} за 1 день</span>`));
+  }
+});
+
 test('long report images are cut at section/row boundaries, never mid-text when possible', async () => {
   const { chooseImageSlices } = await import('../src/management-report.js');
   assert.deepEqual(chooseImageSlices(900, [100, 400], 1270), [[0, 900]]);

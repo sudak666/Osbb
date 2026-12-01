@@ -156,8 +156,8 @@ export function createShellReport(options: ShellReportOptions) {
         setTimeout(restore, 1500);
     }
 
-    /** Малює сторінку звіту в ширині А4 (і з телефона теж) і ріже довгу на кілька картинок. */
-    async function renderImages(): Promise<File[]> {
+    /** Ділить довгий PNG на частини та повторює заголовки таблиць при перенесенні. */
+    async function renderImages(baseName: string): Promise<File[]> {
         const page = stage.querySelector<HTMLElement>('.rpt-page');
         if (!page) throw new Error('report page is not rendered');
         const host = doc.createElement('div');
@@ -168,26 +168,62 @@ export function createShellReport(options: ShellReportOptions) {
         doc.body.appendChild(host);
         try {
             const { toCanvas } = await import('html-to-image');
-            // 1.6× — чіткий текст, а сторінка до 1600 css-px укладається в ліміт Telegram 2560 px.
-            const canvas = await toCanvas(clone, { pixelRatio: 1.6, backgroundColor: '#ffffff', skipFonts: true, cacheBust: false });
+            const pixelRatio = 1.6;
+            const maxHeight = Math.floor(2560 / pixelRatio);
+            const pageTop = clone.getBoundingClientRect().top;
+            const strip = (element: Element) => {
+                const { top, bottom } = element.getBoundingClientRect();
+                return { top: top - pageTop, bottom: bottom - pageTop };
+            };
+            const tables = [...clone.querySelectorAll<HTMLTableElement>('.rpt-table')].flatMap((table) => {
+                const rows = [...table.tBodies].flatMap(body => [...body.rows]);
+                const title = table.closest('.rpt-section')?.querySelector('h2');
+                if (!rows.length || !table.tHead || !title) return [];
+                return [{
+                    body: { top: strip(rows[0]).top, bottom: strip(rows[rows.length - 1]).bottom },
+                    headers: [strip(title), strip(table.tHead)],
+                    breaks: rows.slice(1).map(row => strip(row).top),
+                }];
+            });
+            const continuationPadding = 24;
+            const headerGap = 8;
+            const headerHeight = Math.ceil(Math.max(0, ...tables.map(({ headers }) =>
+                headers.reduce((height, header) => height + header.bottom - header.top + headerGap, 0))));
             const cssHeight = clone.offsetHeight;
+            const breaks = [
+                ...[...clone.querySelectorAll('.rpt-section, .rpt-kpis, .rpt-foot')].map(element => strip(element).top),
+                ...tables.flatMap(table => table.breaks),
+            ];
+            // Залишаємо місце для заголовків і полів, щоб PNG із продовженням теж вкладався в 2560 px.
+            const slices = cssHeight <= maxHeight
+                ? [[0, cssHeight]]
+                : chooseImageSlices(cssHeight, breaks, maxHeight - continuationPadding - headerHeight - 2);
+            const canvas = await toCanvas(clone, { pixelRatio, backgroundColor: '#ffffff', skipFonts: true, cacheBust: false });
             const scale = canvas.height / cssHeight;
-            const top = clone.getBoundingClientRect().top;
-            const breaks = [...clone.querySelectorAll<HTMLElement>('.rpt-section, .rpt-kpis, .rpt-table tbody tr, .rpt-foot')]
-                .map((el) => el.getBoundingClientRect().top - top);
-            const slices = chooseImageSlices(cssHeight, breaks, 1600);
-            const baseName = managementReportFileName(reportPeriod(kind, anchor));
             const files: File[] = [];
             for (const [index, [from, to]] of slices.entries()) {
-                const padTop = index ? 32 : 0;
+                const headers = tables.find(({ body }) => from >= body.top && from < body.bottom)?.headers ?? [];
+                const strips = [...headers, { top: from, bottom: to }].map(({ top, bottom }, position) => {
+                    const start = Math.round(top * scale);
+                    return {
+                        start,
+                        height: Math.round(bottom * scale) - start,
+                        gap: position < headers.length ? Math.round(headerGap * scale) : 0,
+                    };
+                });
+                const padTop = index ? Math.round(continuationPadding * scale) : 0;
                 const part = doc.createElement('canvas');
                 part.width = canvas.width;
-                part.height = Math.round((to - from + padTop) * scale);
+                part.height = padTop + strips.reduce((height, area) => height + area.height + area.gap, 0);
                 const ctx = part.getContext('2d');
                 if (!ctx) throw new Error('canvas 2d context unavailable');
                 ctx.fillStyle = '#ffffff';
                 ctx.fillRect(0, 0, part.width, part.height);
-                ctx.drawImage(canvas, 0, Math.round(from * scale), canvas.width, Math.round((to - from) * scale), 0, Math.round(padTop * scale), canvas.width, Math.round((to - from) * scale));
+                let y = padTop;
+                for (const { start, height, gap } of strips) {
+                    ctx.drawImage(canvas, 0, start, canvas.width, height, 0, y, canvas.width, height);
+                    y += height + gap;
+                }
                 const blob = await new Promise<Blob | null>((resolve) => part.toBlob(resolve, 'image/png'));
                 if (!blob) throw new Error('canvas export failed');
                 const suffix = slices.length > 1 ? ` (${index + 1} з ${slices.length})` : '';
@@ -213,19 +249,23 @@ export function createShellReport(options: ShellReportOptions) {
     }
 
     async function shareImage(button: HTMLButtonElement): Promise<void> {
+        const token = renderedToken;
+        const isCurrent = () => token === loadToken && !root.hidden;
+        if (!isCurrent()) return;
+        const baseName = managementReportFileName(reportPeriod(kind, anchor));
         const nav = win.navigator;
         const touch = win.matchMedia?.('(pointer: coarse)').matches ?? false;
         const cached = readyImages && readyImages.token === renderedToken ? readyImages.files : null;
         if (touch && cached && nav.canShare?.({ files: cached })) {
-            try { await nav.share({ files: cached, title: managementReportFileName(reportPeriod(kind, anchor)) }); setStatus(''); }
-            catch (error) { if ((error as DOMException)?.name !== 'AbortError') setStatus('Не вдалося поділитися. Спробуйте ще раз.', true); }
+            try { await nav.share({ files: cached, title: baseName }); if (isCurrent()) setStatus(''); }
+            catch (error) { if (isCurrent() && (error as DOMException)?.name !== 'AbortError') setStatus('Не вдалося поділитися. Спробуйте ще раз.', true); }
             return;
         }
         button.disabled = true;
         setStatus('Готую картинку…');
         // На комп'ютері копіюємо одразу в межах натискання: ClipboardItem приймає Promise,
         // тож браузер не вважає копіювання «без дозволу», хоч картинка ще малюється.
-        const rendering = renderImages();
+        const rendering = renderImages(baseName);
         let copying: Promise<boolean> = Promise.resolve(false);
         if (!touch && nav.clipboard?.write && 'ClipboardItem' in win) {
             const ClipboardItemCtor = (win as unknown as { ClipboardItem: typeof ClipboardItem }).ClipboardItem;
@@ -234,12 +274,14 @@ export function createShellReport(options: ShellReportOptions) {
         }
         try {
             const files = await rendering;
-            readyImages = { token: renderedToken, files };
+            if (!isCurrent()) return;
+            readyImages = { token, files };
             if (touch && nav.canShare?.({ files })) {
                 try {
-                    await nav.share({ files, title: managementReportFileName(reportPeriod(kind, anchor)) });
-                    setStatus('');
+                    await nav.share({ files, title: baseName });
+                    if (isCurrent()) setStatus('');
                 } catch (error) {
+                    if (!isCurrent()) return;
                     const name = (error as DOMException)?.name;
                     if (name === 'AbortError') { setStatus(''); return; }
                     // Довгий рендер «прострочив» натискання — наступне надішле одразу.
@@ -249,13 +291,14 @@ export function createShellReport(options: ShellReportOptions) {
                 return;
             }
             const copied = await copying;
+            if (!isCurrent()) return;
             downloadFiles(files);
             if (copied && files.length === 1) setStatus('Картинку скопійовано: відкрийте чат у Telegram і натисніть Ctrl+V. Копію також збережено в «Завантаження».');
             else if (copied) setStatus(`Звіт довгий — збережено ${files.length} картинки в «Завантаження» (перша вже скопійована). Перетягніть їх у чат Telegram — підуть альбомом.`);
             else setStatus(`Збережено ${files.length === 1 ? 'картинку' : `${files.length} картинки`} в «Завантаження» — перетягніть у чат Telegram.`);
         } catch (error) {
             warn('report image failed:', error);
-            setStatus('Не вдалося створити картинку. Спробуйте ще раз або збережіть PDF.', true);
+            if (isCurrent()) setStatus('Не вдалося створити картинку. Спробуйте ще раз або збережіть PDF.', true);
         } finally {
             button.disabled = false;
         }

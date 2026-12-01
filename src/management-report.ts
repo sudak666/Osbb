@@ -249,9 +249,10 @@ function renderStock(m: ManagementReportModel): string {
 
 export function renderManagementReport(m: ManagementReportModel, sections: ReadonlySet<ReportSection>): string {
     const p = m.period;
+    const bins = plural(m.garbageBins, 'бак', 'баки', 'баків');
     const kpis = [
         sections.has('attendance') ? kpi(`${(Math.round(m.totalHours * 10) / 10).toLocaleString('uk-UA')} год`, p.kind === 'day' ? 'відпрацьовано за день' : 'відпрацьовано разом') : '',
-        sections.has('garbage') ? kpi(String(m.garbageBins), p.kind === 'day' ? 'баків вивезено' : `баків за ${m.garbageDays} ${plural(m.garbageDays, 'день', 'дні', 'днів')}`) : '',
+        sections.has('garbage') ? kpi(String(m.garbageBins), p.kind === 'day' ? `${bins} вивезено` : `${bins} за ${m.garbageDays} ${plural(m.garbageDays, 'день', 'дні', 'днів')}`) : '',
         sections.has('works') ? kpi(String(m.works.length), plural(m.works.length, 'виконана робота', 'виконані роботи', 'виконаних робіт')) : '',
         sections.has('elevator') ? kpi(String(m.elevator.length), plural(m.elevator.length, 'приїзд ліфтера', 'приїзди ліфтера', 'приїздів ліфтера')) : '',
         sections.has('stock') ? kpi(String(m.stock.issues), plural(m.stock.issues, 'видача зі складу', 'видачі зі складу', 'видач зі складу')) : '',
