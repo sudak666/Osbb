@@ -431,6 +431,7 @@ form.home-inline { align-items: end; }
 .home-attendance-row .home-row-main { min-width: 9rem; }
 .home-ticket { padding-block: 6px; }
 .home-ticket .home-row-main { min-width: 9rem; }
+.home-ticket .home-ticket-edit { position: relative; width: var(--app-control-height); padding: 0; justify-content: center; }
 .home-stock-details summary { width: fit-content; list-style: none; color: var(--home-secondary); }
 .home-stock-details summary::-webkit-details-marker { display: none; }
 .home-stock-details[open] summary .material-symbols-rounded { transform: rotate(180deg); }

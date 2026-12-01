@@ -16,6 +16,16 @@ function radio(name, value, label, checked = false) {
 function workerOptions(exclude) {
   return Object.entries(roles).filter(([role]) => role !== exclude).map(([role, label]) => radio("role", role, label)).join("");
 }
+function ticketDetailsFields(description = "", location = "") {
+  return `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required>${escapeHtml(description)}</textarea></label>
+        <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" value="${escapeHtml(location)}" required></label>`;
+}
+function readTicketDetails(values) {
+  const description = String(values.get("description") ?? "").trim();
+  const location = String(values.get("location") ?? "").trim();
+  if (!description || !location) throw new Error("Заповніть опис і місце.");
+  return { description, location };
+}
 function bindDashboardActions({ container, client, now, getItems, getGarbageMonth, refresh, onViewChanged, warn }) {
   const document = container.ownerDocument;
   const dialog = document.createElement("dialog");
@@ -147,15 +157,12 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     }, "Завантажую…");
   }
   function openTicket() {
-    openDialog("works", "Нова заявка", `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required></textarea></label>
-            <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" required></label>
+    openDialog("works", "Нова заявка", `${ticketDetailsFields()}
             <fieldset class="home-options"><legend>Кому передано</legend>${radio("role", "", "Ще не передано", true)}${workerOptions()}</fieldset>`, "Зберегти заявку", async (values) => {
       const auth = credentials;
       if (!auth) rejectCredentials();
       const revision = generation;
-      const description = String(values.get("description")).trim();
-      const location = String(values.get("location")).trim();
-      if (!description || !location) throw new Error("Заповніть опис і місце.");
+      const { description, location } = readTicketDetails(values);
       const fields = { p_description: description, p_location: location, p_worker_role: values.get("role") || null };
       const key = JSON.stringify(fields);
       if (ticketAttempt?.key !== key) ticketAttempt = { key, id: crypto.randomUUID() };
@@ -172,6 +179,45 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       viewChanged();
       container.querySelector('[data-works-view="active"]')?.focus();
       setMessage("works", "Заявку збережено.");
+    });
+  }
+  function openTicketEdit(ticket, draft = ticket) {
+    openDialog("works", "Редагувати заявку", ticketDetailsFields(draft.description, draft.location), "Зберегти зміни", async (values) => {
+      const auth = credentials;
+      if (!auth) rejectCredentials();
+      const revision = generation;
+      const { description, location } = readTicketDetails(values);
+      const result = await rpc("edit_dashboard_ticket", {
+        ...auth,
+        p_id: ticket.id,
+        p_previous_description: ticket.description,
+        p_previous_location: ticket.location,
+        p_description: description,
+        p_location: location
+      });
+      if (revision !== generation) return;
+      if (result === "unauthorized") rejectCredentials();
+      if (result === "invalid") throw new Error("Перевірте опис і місце заявки.");
+      if (result !== "saved" && result !== "conflict") throw new Error("Не вдалося зберегти зміни. Спробуйте ще раз.");
+      const list = await ticketList(auth);
+      if (revision !== generation) return;
+      if (!Array.isArray(list)) rejectCredentials();
+      tickets = list;
+      viewChanged();
+      if (result === "conflict") {
+        const latest = list.find((entry) => entry.id === ticket.id);
+        if (!latest) throw new Error("Заявка вже закрита або недоступна. Зміни не збережено.");
+        openTicketEdit(latest, {
+          description: description === ticket.description ? latest.description : description,
+          location: location === ticket.location ? latest.location : location
+        });
+        setMessage("works", `Заявку вже змінили. Поточний опис: «${latest.description}». Поточне місце: «${latest.location}». Перевірте поля й збережіть ще раз.`, true);
+        return;
+      }
+      dialog.close();
+      const action = [...container.querySelectorAll("[data-ticket-edit]")].find((button) => button.dataset.ticketEdit === ticket.id);
+      (action ?? container.querySelector('[data-works-view="active"]'))?.focus({ preventScroll: true });
+      setMessage("works", "Зміни заявки збережено.");
     });
   }
   async function updateTicket(id, role, starts, previousRole) {
@@ -250,7 +296,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   container.addEventListener("click", (event) => {
     const button = event.target?.closest("button");
     if (!button || pending) return;
-    const { attendanceAction, role, worksView: nextView, ticketAssign, ticketReassign, ticketStart, ticketDone, ticketUndo } = button.dataset;
+    const { attendanceAction, role, worksView: nextView, ticketEdit, ticketAssign, ticketReassign, ticketStart, ticketDone, ticketUndo } = button.dataset;
     if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
       void run("attendance", async (current) => {
         const date = now();
@@ -286,6 +332,9 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       if (nextView === worksView) return;
       worksView = nextView;
       viewChanged();
+    } else if (ticketEdit && credentials) {
+      const ticket = tickets?.find((entry) => entry.id === ticketEdit);
+      if (ticket) openTicketEdit(ticket);
     } else if ((ticketAssign || ticketReassign) && credentials) {
       const ticket = tickets?.find((entry) => entry.id === (ticketAssign ?? ticketReassign));
       if (ticket) openAssignment(ticket);

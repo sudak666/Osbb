@@ -104,6 +104,8 @@ test('dashboard counts open tickets and puts unassigned tickets first', () => {
   assert.match(html, /Без виконавця/);
   assert.match(html, /data-ticket-reassign="assigned-newer"/);
   assert.doesNotMatch(html, /data-ticket-reassign="unassigned-newer"/);
+  assert.match(html, /data-ticket-edit="assigned-newer"/);
+  assert.match(html, /data-ticket-edit="unassigned-newer"/);
   assert.equal(rows[0].id, 'assigned-newer');
   assert.match(render([], 'done'), /Відкриті · 0/);
   assert.match(render(null), /Відкриті<\/span>/);
