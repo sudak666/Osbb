@@ -16,12 +16,9 @@
     import { createOsbbRuntimeController } from './osbb-runtime-controller.js';
     import { formatTimeMaskValue, isCompleteTimeValue, loadOsbbTheme, nextOsbbTheme, saveOsbbTheme } from './osbb-client-state.js';
     import { adjacentCalendarDays, calendarMonthDays, isCalendarMonth, shiftCalendarMonth, sundayFirstDayOffset, zeroBasedMonthKey } from './osbb-calendar.js';
-    import { osbbOfflineMonthKey, readOsbbOfflineValue, removeOsbbOfflineValue, writeOsbbOfflineValue } from './osbb-offline.js';
+    import { readOsbbOfflineValue, removeOsbbOfflineValue, writeOsbbOfflineValue } from './osbb-offline.js';
     import { createSupabaseRestClient, requestPhotoCleanup, SUPABASE_KEY, SUPABASE_URL } from './supabase-api.js';
-    import {
-        elevatorEntriesFromResponse,
-        sortElevatorEntries,
-    } from './osbb-elevator.js';
+    import { sortElevatorEntries } from './osbb-elevator.js';
     import {
         STAFF_ROLE_ICONS,
         STAFF_ROLE_LABELS,
@@ -34,6 +31,7 @@
     import { createOsbbRuntimeState } from './osbb-state.js';
     import { completedWorkDefaultDate, filterCompletedWork } from './osbb-completed-work.js';
     import { enhanceSelect, refreshEnhancedSelect } from '../shared/enhance-select.js';
+    import '../shared/enhance-date.js';
     import { createClient } from '@supabase/supabase-js';
 
     // Вкладка "Журнал" у shell-оболонці (index.html в корені) вантажить цю
@@ -371,6 +369,8 @@
     const todayDay   = now.getDate();
     const todayMonth = now.getMonth();
     const todayYear  = now.getFullYear();
+    currentYear = todayYear;
+    currentMonth = todayMonth;
 
     for (let y = 2025; y <= 2030; y++) { const o = document.createElement('option'); o.value = y; o.innerText = y; if (y === now.getFullYear()) o.selected = true; yearSelect.appendChild(o); }
     monthNames.forEach((name, idx) => { const o = document.createElement('option'); o.value = idx; o.innerText = name; if (idx === now.getMonth()) o.selected = true; monthSelect.appendChild(o); });
@@ -381,6 +381,7 @@
     enhanceSelect(document.getElementById('completed-work-role'));
     enhanceSelect(document.getElementById('completed-work-filter'));
     window.enhanceDateInput?.(document.getElementById('completed-work-date'));
+    window.enhanceDateInput?.(document.getElementById('elevator-new-date'));
 
     function stepMonth(dir) {
         const next = shiftCalendarMonth(parseInt(yearSelect.value), parseInt(monthSelect.value), dir, 2025, 2030);
@@ -392,7 +393,7 @@
         initCalendar();
     }
 
-    function goToday(date = new Date(), afterSectionLoaded) {
+    function showCalendarDate(date, afterSectionLoaded) {
         yearSelect.value  = date.getFullYear();
         monthSelect.value = date.getMonth();
         refreshEnhancedSelect(yearSelect);
@@ -403,7 +404,7 @@
     const TODAY_SECTIONS = ['garbage', 'tabel'];
     function openJournalToday(tab) {
         const date = new Date();
-        return goToday(date, () => {
+        return showCalendarDate(date, () => {
             if (currentTab !== tab || !isTabAllowedForSession(tab)) return;
             if (!isCalendarMonth(currentYear, currentMonth, date)) return;
             if (IS_EMBEDDED_SHELL && !window.frameElement?.getClientRects().length) return;
@@ -993,19 +994,14 @@
         const actionHandlers = {
             'garbage-clear-month': gClearMonth,
             'garbage-today': () => openJournalToday('garbage'),
-            'go-today': () => goToday(),
+            'go-today': () => showCalendarDate(new Date()),
             'refresh-data': refreshData,
-            'elevator-add': () => {
-                const dayEl = document.getElementById('elevator-new-day');
-                const textEl = document.getElementById('elevator-new-text');
-                elevatorAdd(dayEl?.value, textEl?.value || '');
-                if (textEl) textEl.value = '';
-            },
         };
+        document.getElementById('elevator-add-form')?.addEventListener('submit', saveElevatorVisit);
         document.getElementById('elevator-list')?.addEventListener('click', (event) => {
             const button = event.target.closest('[data-action="elevator-delete"]');
             if (!button) return;
-            elevatorDelete(button.dataset.elevatorId);
+            void elevatorController.remove(button.dataset.elevatorId);
         });
         document.querySelectorAll('[data-action]').forEach((button) => {
             const handler = actionHandlers[button.dataset.action];
@@ -1410,47 +1406,63 @@
         document, storage:localStorage, isPreview:IS_PREVIEW,
         getMonth:()=>({year:currentYear,month:currentMonth}), getAuthor:()=>staffSession?.name || defaultOperatorName,
         readOffline:readOsbbOfflineValue, writeOffline:writeOsbbOfflineValue,
-        fetchMonth:async key=>db.from('elevator_visits').select('data').eq('month_key',key).single(),
-        upsertMonth:row=>db.from('elevator_visits').upsert(row), render:elevatorRender, showToast,
+        fetchMonth:async key=>db.from('elevator_visits').select('data,updated_at').eq('month_key',key).maybeSingle(),
+        writeMonth:async (row, previous)=>{
+            if (previous === null) {
+                const { error } = await db.from('elevator_visits').insert(row);
+                return { error, conflict: error?.code === '23505' || error?.message?.includes('"code":"23505"') };
+            }
+            const updatedAt = new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
+            const { data, error } = await db.from('elevator_visits').update({data:row.data,updated_at:updatedAt})
+                .eq('month_key',row.month_key).eq('updated_at',previous);
+            return { error, conflict: !error && data?.length === 0 };
+        }, render:elevatorRender, showToast,
         onEntriesChanged:value=>{elevatorData=value;},
     });
 
-    function elevatorKey() { return zeroBasedMonthKey(currentYear, currentMonth); }
-    function elevatorOfflineKey() { return osbbOfflineMonthKey('elevator', currentYear, currentMonth); }
-
-    function elevatorSaveOffline() {
-        writeOsbbOfflineValue(localStorage, elevatorOfflineKey(), elevatorData);
-    }
-    function elevatorLoadOffline() {
-        return elevatorEntriesFromResponse(readOsbbOfflineValue(localStorage, elevatorOfflineKey()));
-    }
+    let elevatorFormMonth = '';
 
     async function elevatorInitTab() {
         return elevatorController.init();
     }
 
-    async function elevatorSaveCloud() {
-        return elevatorController.saveCloud();
-    }
-
-    function elevatorAdd(day, text) {
-        return elevatorController.add(day, text);
-    }
-
-    function elevatorDelete(id) {
-        return elevatorController.remove(id);
+    async function saveElevatorVisit(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const dateInput = document.getElementById('elevator-new-date');
+        const textInput = document.getElementById('elevator-new-text');
+        const button = form.querySelector('button[type="submit"]');
+        if (button.disabled) return;
+        const visibleMonth = zeroBasedMonthKey(currentYear, currentMonth);
+        const draftDate = dateInput.value;
+        const draftText = textInput.value;
+        button.disabled = true;
+        try {
+            const visit = await elevatorController.add(draftDate, draftText);
+            if (!visit) return;
+            if (textInput.value === draftText && dateInput.value === draftDate) textInput.value = '';
+            if (currentTab === 'completed-work' && visibleMonth === zeroBasedMonthKey(currentYear, currentMonth)
+                && !isCalendarMonth(currentYear, currentMonth, visit)) {
+                elevatorFormMonth = zeroBasedMonthKey(visit.getFullYear(), visit.getMonth());
+                await showCalendarDate(visit);
+            }
+        } finally {
+            button.disabled = false;
+        }
     }
 
     function elevatorRender() {
-        const daySelect = document.getElementById('elevator-new-day');
+        const dateInput = document.getElementById('elevator-new-date');
         const list = document.getElementById('elevator-list');
-        if (!daySelect || !list) return;
-        const daysInMonth = calendarMonthDays(currentYear, currentMonth);
-        const currentValue = daySelect.value;
-        daySelect.innerHTML = Array.from({ length: daysInMonth }, (_, i) => i + 1)
-            .map(d => `<option value="${d}" ${d === todayDay && currentMonth === todayMonth ? 'selected' : ''}>${d}</option>`).join('');
-        if (currentValue && Number(currentValue) <= daysInMonth) daySelect.value = currentValue;
-        if (daySelect.dataset.enhanced) refreshEnhancedSelect(daySelect); else enhanceSelect(daySelect);
+        if (!dateInput || !list) return;
+        const monthKey = zeroBasedMonthKey(currentYear, currentMonth);
+        if (elevatorFormMonth !== monthKey) {
+            elevatorFormMonth = monthKey;
+            if (!document.getElementById('elevator-new-text').value.trim()) {
+                dateInput.value = completedWorkDefaultDate(currentYear, currentMonth);
+            }
+        }
+        document.getElementById('elevator-list-month').textContent = `${monthNames[currentMonth]} ${currentYear}`;
 
         const sorted = sortElevatorEntries(elevatorData);
         list.innerHTML = sorted.length ? sorted.map(entry => `

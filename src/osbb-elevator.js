@@ -1,4 +1,15 @@
 // Згенеровано з src/osbb-elevator.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
+import { calendarMonthDays } from "./osbb-calendar.js";
+function parseElevatorVisitDate(value, today = /* @__PURE__ */ new Date()) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ""));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  if (year < 2025 || year > 2030 || month < 0 || month > 11 || day < 1 || day > calendarMonthDays(year, month)) return null;
+  const date = new Date(year, month, day);
+  return date <= today ? date : null;
+}
 function createElevatorEntry(day, text, createdBy, options = {}) {
   const normalizedText = String(text ?? "").trim();
   if (!normalizedText || normalizedText.length > 1e3) return null;
@@ -39,6 +50,7 @@ function sortElevatorEntries(entries) {
 export {
   createElevatorEntry,
   elevatorEntriesFromResponse,
+  parseElevatorVisitDate,
   removeElevatorEntry,
   sortElevatorEntries
 };

@@ -698,9 +698,9 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .elevator-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:4px; }
 .elevator-title { display:flex; align-items:center; gap:12px; color:var(--md-sys-color-on-surface,var(--text-main)); font-size:var(--app-font-title); line-height:1.2; font-weight:700; }
 .elevator-title-icon { display:inline-flex; align-items:center; color:var(--md-sys-color-primary); font-size:24px; }
-.elevator-add-form { display:grid; grid-template-columns:minmax(88px,112px) minmax(0,1fr) auto; gap:8px; align-items:center; }
-.elevator-add-form select, .elevator-add-form input { min-width:0; min-height:48px; }
-.elevator-add-form .journal-select { border-radius:var(--md-sys-shape-corner-full,999px); text-align:center; text-align-last:center; }
+.elevator-add-form { display:grid; grid-template-columns:minmax(150px,180px) minmax(0,1fr) auto; gap:8px; align-items:end; }
+.elevator-add-form input { width:100%; min-width:0; min-height:48px; }
+.elevator-date-field { display:grid; gap:4px; min-width:0; color:var(--md-sys-color-on-surface-variant,var(--text-sub)); font-size:var(--app-font-sm); }
 .elevator-add-form .dispatcher-location-input { border-radius:var(--md-sys-shape-corner-large,16px)!important; }
 .elevator-add-form .elevator-add-btn { min-height:48px; padding-inline:18px; white-space:nowrap; }
 .elevator-list { display:flex; flex-direction:column; gap:8px; margin-top:4px; }
@@ -708,7 +708,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .elevator-entry-day { flex:none; min-width:28px; padding:2px 8px; border-radius:var(--md-sys-shape-corner-full,999px); background:var(--md-sys-color-surface-container-high,var(--bg-input)); color:var(--md-sys-color-on-surface-variant,var(--text-sub)); font-size:var(--app-font-xs); font-weight:700; text-align:center; }
 .elevator-entry-text { flex:1; font-size:var(--app-font-md); font-weight:500; }
 @media (max-width: 860px) {
-    .elevator-add-form { grid-template-columns:minmax(88px,112px) minmax(0,1fr); }
+    .elevator-add-form { grid-template-columns:minmax(150px,180px) minmax(0,1fr); }
     .elevator-add-form .elevator-add-btn { grid-column:1 / -1; justify-self:end; }
 }
 @media (max-width: 520px) {

@@ -6,11 +6,55 @@ import { createOsbbRuntimeController } from '../src/osbb-runtime-controller.js';
 test('elevator controller loads, adds and persists monthly entries', async () => {
   const values=new Map(); let saved; let published=[];
   const controller=createOsbbElevatorController({document:{getElementById:()=>({className:'',innerHTML:''})},storage:{},isPreview:false,
-    getMonth:()=>({year:2026,month:7}),getAuthor:()=> 'Олена',readOffline:()=>[],writeOffline:(_s,k,v)=>values.set(k,v),
-    fetchMonth:async()=>({data:{data:[]},error:null}),upsertMonth:async row=>{saved=row;return{error:null};},render(){},showToast(){},
+    getMonth:()=>({year:2026,month:7}),now:()=>new Date(2026,7,10),getAuthor:()=> 'Олена',readOffline:()=>[],writeOffline:(_s,k,v)=>values.set(k,v),
+    fetchMonth:async()=>({data:null,error:null}),writeMonth:async row=>{saved=row;return{error:null};},render(){},showToast(){},
     onEntriesChanged:value=>{published=value;}});
-  await controller.init(); assert.equal(controller.add(8,'Перевірив двері'),true); await Promise.resolve();
+  assert.ok(await controller.add('2026-08-08','Перевірив двері'));
   assert.equal(published[0].createdBy,'Олена'); assert.equal(saved.month_key,'2026-7'); assert.ok(values.has('elevator_2026_7'));
+});
+
+test('backdated elevator visits merge into the selected month and can be retried', async () => {
+  const current = { id:'current', day:1, text:'Грудневий візит' };
+  const previous = { id:'previous', day:10, text:'Попередній запис' };
+  const months = new Map([['2026-11', [current]], ['2026-10', [previous]]]);
+  const toast = [];
+  let month = 11;
+  let visible = [];
+  let writes = 0;
+  let failRead = false;
+  const controller = createOsbbElevatorController({
+    document:{getElementById:()=>null}, storage:{}, isPreview:false,
+    getMonth:()=>({year:2026,month}), now:()=>new Date(2026,11,1,10), getAuthor:()=> 'Олена',
+    readOffline:()=>null, writeOffline(){}, render(){}, showToast:message=>toast.push(message), warn(){},
+    fetchMonth:async key=>failRead ? {data:null,error:{code:'FETCH_ERROR'}} : {data:{data:months.get(key),updated_at:String(writes)},error:null},
+    writeMonth:async (row, previousVersion)=>{
+      assert.equal(previousVersion, String(writes));
+      writes += 1;
+      if (writes === 1) {
+        months.set(row.month_key,[previous,{id:'concurrent',day:20,text:'Одночасний запис'}]);
+        return {error:null,conflict:true};
+      }
+      months.set(row.month_key,row.data);
+      return {error:writes === 2 ? {code:'FETCH_ERROR'} : null};
+    },
+    onEntriesChanged:value=>{visible=value;},
+  });
+
+  await controller.init();
+  failRead = true;
+  assert.equal(await controller.add('2026-11-30', 'Перевірив кабіну'), null);
+  assert.equal(writes, 0);
+  assert.match(toast.at(-1), /Не вдалося зберегти/);
+  failRead = false;
+  assert.equal(await controller.add('2026-11-30', 'Перевірив кабіну'), null);
+  assert.ok(await controller.add('2026-11-30', 'Перевірив кабіну'));
+  assert.equal(writes, 2);
+  assert.deepEqual(visible.map(item=>item.id), ['current']);
+  assert.deepEqual(months.get('2026-10').map(item=>item.day), [10,20,30]);
+  assert.equal(months.get('2026-11').length, 1);
+  month = 10;
+  await controller.init();
+  assert.deepEqual(visible.map(item=>item.day), [10,20,30]);
 });
 
 test('runtime controller gates tabs and runs the selected loader', async () => {

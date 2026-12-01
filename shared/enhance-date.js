@@ -80,6 +80,16 @@
       },
     });
     input.value = initialValue;
+    let restoringFocus = false;
+
+    function chooseDate(value) {
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      closeDatePanel();
+      restoringFocus = true;
+      input.focus({ preventScroll: true });
+      restoringFocus = false;
+    }
 
     function open() {
       closeDatePanel();
@@ -138,9 +148,9 @@
         const step = event.target.closest('[data-date-step]');
         if (step) { viewMonth += Number(step.dataset.dateStep); if (viewMonth < 0) { viewMonth = 11; viewYear -= 1; } if (viewMonth > 11) { viewMonth = 0; viewYear += 1; } render(); return; }
         const day = event.target.closest('[data-date-value]');
-        if (day) { input.value = day.dataset.dateValue; input.dispatchEvent(new Event('change', { bubbles: true })); closeDatePanel(); input.focus(); return; }
-        if (event.target.closest('[data-date-clear]')) { input.value = ''; input.dispatchEvent(new Event('change', { bubbles: true })); closeDatePanel(); input.focus(); return; }
-        if (event.target.closest('[data-date-today]')) { input.value = iso(new Date()); input.dispatchEvent(new Event('change', { bubbles: true })); closeDatePanel(); input.focus(); }
+        if (day) { chooseDate(day.dataset.dateValue); return; }
+        if (event.target.closest('[data-date-clear]')) { chooseDate(''); return; }
+        if (event.target.closest('[data-date-today]')) chooseDate(iso(new Date()));
       });
       // Колесо миші над календарем гортає місяці (вниз — наступний), а не сторінку під ним.
       let lastWheelAt = 0;
@@ -158,7 +168,7 @@
     }
 
     input.addEventListener('click', open);
-    input.addEventListener('focus', open);
+    input.addEventListener('focus', () => { if (!restoringFocus) open(); });
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') closeDatePanel();
       if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(); }
@@ -167,15 +177,17 @@
 
   document.addEventListener('click', (event) => {
     if (!openPanel) return;
-    if (event.target === openPanel.input || openPanel.panel.contains(event.target)) return;
+    if (event.target === openPanel.input || event.composedPath().includes(openPanel.panel)) return;
     closeDatePanel();
   });
   window.addEventListener('resize', () => openPanel && positionPanel(openPanel.input, openPanel.panel), { passive: true });
-  // Прокрутка сторінки відірвала б фіксовану панель від поля — закриваємо, як списки.
   window.addEventListener('scroll', (event) => {
     if (!openPanel) return;
     if (event.target instanceof Node && openPanel.panel.contains(event.target)) return;
-    closeDatePanel();
+    const { input, panel } = openPanel;
+    const rect = input.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) closeDatePanel();
+    else positionPanel(input, panel);
   }, true);
   window.enhanceDateInput = enhanceDateInput;
   window.refreshEnhancedDateInput = function refreshEnhancedDateInput(input) { if (input) input.value = input.value; };

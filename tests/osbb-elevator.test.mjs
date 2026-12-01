@@ -4,9 +4,19 @@ import assert from 'node:assert/strict';
 import {
   createElevatorEntry,
   elevatorEntriesFromResponse,
+  parseElevatorVisitDate,
     removeElevatorEntry,
     sortElevatorEntries,
 } from '../src/osbb-elevator.js';
+
+test('parseElevatorVisitDate accepts historical dates and rejects future or impossible days', () => {
+  const today = new Date(2026, 11, 1, 9);
+  assert.deepEqual(parseElevatorVisitDate('2026-11-30', today), new Date(2026, 10, 30));
+  assert.deepEqual(parseElevatorVisitDate('2026-12-01', today), new Date(2026, 11, 1));
+  assert.equal(parseElevatorVisitDate('2026-12-02', today), null);
+  assert.equal(parseElevatorVisitDate('2026-02-29', today), null);
+  assert.equal(parseElevatorVisitDate('2026-11-31', today), null);
+});
 
 test('elevatorEntriesFromResponse нормалізує серверний журнал', () => {
   assert.deepEqual(elevatorEntriesFromResponse([

@@ -19,7 +19,6 @@
     <title>Журнал ОСББ "Микитська Слобода"</title>
     <link rel="preconnect" href="https://vkwkyhjjjmcpmiakxohw.supabase.co" crossorigin>
     <script type="module" src="../shared/enhance-select.js"></script>
-    <script src="/Osbb/shared/enhance-date.js"></script>
     <link rel="stylesheet" href="styles.css">
 </head>
 <body class="theme-light journal-body">
@@ -307,12 +306,12 @@
                 </div>
                 <span id="elevator-sync-status" class="journal-status-chip"><span class="material-symbols-rounded journal-inline-icon is-spinning" aria-hidden="true">progress_activity</span></span>
             </div>
-            <p class="shift-copy">Відмітки приїзду ліфтера цього місяця та що саме він робив.</p>
-            <div class="elevator-add-form">
-                <select id="elevator-new-day" class="journal-select" aria-label="День приїзду ліфтера"></select>
-                <input type="text" id="elevator-new-text" class="dispatcher-location-input" placeholder="Що зробив ліфтер…" aria-label="Опис виконаних робіт">
-                <button type="button" class="journal-action-btn elevator-add-btn md-state-layer" data-action="elevator-add"><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">add</span>Додати запис</button>
-            </div>
+            <form class="elevator-add-form" id="elevator-add-form">
+                <label class="elevator-date-field"><span>Дата візиту</span><input id="elevator-new-date" class="dispatcher-location-input" type="text" autocomplete="off" placeholder="ДД.ММ.РРРР" required></label>
+                <input type="text" id="elevator-new-text" class="dispatcher-location-input" maxlength="1000" required placeholder="Що зробив ліфтер…" aria-label="Опис виконаних робіт">
+                <button type="submit" class="journal-action-btn elevator-add-btn md-state-layer"><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">add</span>Додати запис</button>
+            </form>
+            <p class="shift-copy" id="elevator-list-month"></p>
             <div id="elevator-list" class="elevator-list"></div>
         </div>
     </section>
