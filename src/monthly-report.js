@@ -3,6 +3,7 @@ import {
   buildAttendanceExportRows,
   buildAttendanceSummaryRows,
   calculateAttendanceTotals,
+  formatAttendanceDuration,
   normalizeAttendanceMonth
 } from "./osbb-attendance.js";
 import { garbageBins, normalizeGarbageMonth } from "./osbb-garbage.js";
@@ -77,7 +78,7 @@ function buildMonthlyReportSheets(input) {
     { "Показник": "Виконаних робіт", "Значення": input.works.length },
     ...ROLES.map((role) => ({
       "Показник": `${ROLE_NAMES[role]}: відпрацьовано`,
-      "Значення": `${totals[role]?.days ?? 0} дн., ${Math.round((totals[role]?.hours ?? 0) * 10) / 10} год`
+      "Значення": `${totals[role]?.days ?? 0} дн., ${formatAttendanceDuration(totals[role]?.hours ?? 0)}`
     })),
     { "Показник": "Днів вивозу сміття", "Значення": garbageRows.length },
     { "Показник": "Вивезено баків", "Значення": garbageRows.reduce((sum, row) => sum + row["Баки"], 0) },

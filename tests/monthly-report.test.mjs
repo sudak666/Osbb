@@ -15,7 +15,7 @@ test('monthly report builds every sheet with summary totals and placeholders for
   const sheets = buildMonthlyReportSheets({
     year: 2026, month: 10,
     works: [{ work_date: '2026-11-03', worker_role: 'electrician', description: 'Замінив лампу', note: '' }],
-    attendance: { 3: { electrician: { checkIn: '08:00', checkOut: '12:00' } } },
+    attendance: { 3: { electrician: { checkIn: '08:00', checkOut: '12:45' } } },
     garbage: { '02': { time: '06:00', types: { bins: 9 } }, '03': { time: '06:10', types: { bins: 3 } } },
     elevator: [],
     issues: [{ issued_at: '2026-11-03T09:00:00Z', item_id: 1, item_name: 'Лампа', quantity: 2, issued_to: 'Електрик' }],
@@ -28,7 +28,9 @@ test('monthly report builds every sheet with summary totals and placeholders for
   assert.equal(summary['Виконаних робіт'], 1);
   assert.equal(summary['Вивезено баків'], 12);
   assert.equal(summary['Видано матеріалів на суму ≈, грн'], 64);
-  assert.equal(summary['Електрик: відпрацьовано'], '1 дн., 4 год');
+  assert.equal(summary['Електрик: відпрацьовано'], '1 дн., 4 год 45 хв');
+  assert.equal(sheets[2].rows.find(row => row['Працівник'] === 'Електрик')?.['Відпрацьовано годин'], 4.75);
+  assert.equal(sheets[3].rows[0]['Відпрацьовано, год'], 4.75);
   assert.deepEqual(sheets[5].rows, [{ 'Примітка': 'За цей місяць записів немає' }]);
   assert.equal(sheets[3].rows.length, 1);
   for (const sheet of sheets) assert.ok(sheet.name.length <= 31, `${sheet.name} задовга назва аркуша для Excel`);
