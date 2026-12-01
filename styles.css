@@ -552,6 +552,16 @@ form.home-inline { align-items: end; }
 .rpt-capture-host .rpt-table--list td:is(:first-child, :last-child) { overflow-wrap: anywhere; }
 .rpt-capture-host .rpt-table thead th { font-size: 14px; letter-spacing: 0; }
 .rpt-capture-host .rpt-bar-label, .rpt-capture-host .rpt-bar-value { font-size: 13px; visibility: visible !important; }
+.rpt-capture-host .rpt-bars--month {
+    grid-auto-flow: row; grid-template-columns: repeat(16, minmax(0, 1fr)); grid-auto-rows: 96px;
+    gap: 52px 4px; height: auto; padding: 24px 0 27px; border: 0;
+}
+.rpt-capture-host .rpt-bars--month .rpt-bar::after {
+    content: ''; position: absolute; inset-inline: -2px; bottom: 0; border-bottom: 1px solid var(--rpt-line);
+}
+.rpt-capture-host .rpt-bars--month .rpt-bar-fill { flex: none; }
+.rpt-capture-host .rpt-bars--month :is(.rpt-bar-label, .rpt-bar-value) { font-size: 18px; line-height: 1.2; }
+.rpt-capture-host .rpt-bars--month .rpt-bar.is-empty .rpt-bar-label { opacity: 1; }
 .rpt-seg { display: inline-flex; border: 1px solid var(--md-sys-color-outline, rgba(60, 60, 67, .35)); border-radius: var(--md-sys-shape-corner-full, 999px); overflow: hidden; }
 .rpt-seg-btn { min-height: var(--app-control-height); padding: 0 18px; border: 0; border-left: 1px solid var(--md-sys-color-outline, rgba(60, 60, 67, .35)); background: transparent; color: var(--md-sys-color-on-surface, #1c1b1f); font: inherit; font-size: var(--app-button-font-size); font-weight: var(--app-button-font-weight); cursor: pointer; }
 .rpt-seg-btn:first-child { border-left: 0; }
