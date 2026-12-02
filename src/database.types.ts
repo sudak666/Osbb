@@ -223,6 +223,13 @@ export interface Database {
                 Args: { attempt: string };
                 Returns: boolean;
             };
+            create_inventory_item: {
+                Args: {
+                    p_name: string; p_category: string; p_unit: string; p_quantity: number; p_price_unit: number | null;
+                    p_supplier: string | null; p_is_internal: boolean; p_client_request_id: Uuid;
+                };
+                Returns: BigIntId;
+            };
             issue_item: {
                 Args: { p_item_id: BigIntId; p_qty: number; p_person: string; p_note?: string | null; p_issued_at?: Timestamp | null; p_client_request_id?: Uuid | null };
                 Returns: Array<{ new_quantity: number; item_name: string; unit: string }>;

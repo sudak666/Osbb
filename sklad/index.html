@@ -169,6 +169,11 @@ window.addEventListener('message',event=>{
     <button type="button" class="btn btn-ghost btn-sm md-state-layer" data-sklad-action="resume-receipt">Повторити надходження</button>
   </div>
 
+  <div id="pending-item-creation" class="info-callout pending-movement" hidden>
+    <div role="status"><strong>Незавершене створення товару</strong><div data-pending-movement-summary></div></div>
+    <button type="button" class="btn btn-ghost btn-sm md-state-layer" data-sklad-action="resume-item-creation">Повторити створення</button>
+  </div>
+
   <!-- ITEMS -->
   <div id="page-items" class="page active">
     <section class="inventory-overview" aria-label="Огляд запасів">
