@@ -5,6 +5,16 @@
 .material-symbols-rounded { visibility: hidden; }
 .material-symbols-ready .material-symbols-rounded { visibility: visible; }
 
+input:not(:where([type="checkbox"], [type="radio"], [type="range"], [type="file"],
+  [type="button"], [type="submit"], [type="reset"], [type="image"])):focus,
+select:focus,
+textarea:focus,
+.custom-select-btn:focus-visible {
+  outline: 2px solid var(--md-sys-color-primary);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+
 .custom-select-arrow {
   flex-shrink: 0;
   margin-left: 6px;
