@@ -206,8 +206,9 @@ const checks = [
   ['sklad/supabase/029_idempotent_stock_movements.sql', 'create trigger inventory_items_new_notify', 'sklad new-item notification trigger is created'],
   ['sklad/supabase/008_document_undocumented_functions.sql', 'create or replace function trg_notify_receipt()', 'sklad notifies on receipt via DB trigger'],
   ['sklad/supabase/008_document_undocumented_functions.sql', 'create or replace function trg_notify_log()', 'sklad notifies on issue via DB trigger'],
-  ['src/sklad-movements-controller.js', "p_client_request_id: requestIdFor('issue', args)", 'sklad issue RPC is idempotent across retries'],
-  ['src/sklad-movements-controller.js', "p_client_request_id: requestIdFor('receipt', args)", 'sklad receipt RPC is idempotent across retries'],
+  ['src/sklad-movements-controller.js', 'p_client_request_id: id', 'sklad stock movement requests carry the stored id'],
+  ['src/sklad-movements-controller.ts', "db.rpc('issue_item', { ...common", 'sklad issue RPC uses the retry payload'],
+  ['src/sklad-movements-controller.ts', "db.rpc('receive_item', { ...common", 'sklad receipt RPC uses the retry payload'],
   ['src/sklad-movements-controller.js', "db.rpc('update_inventory_log'", 'sklad issue edits adjust stock atomically on the server'],
   ['src/sklad-data-controller.js', 'function setRefreshStatus', 'sklad shows refresh status in the topbar'],
   ['sklad/index.html', 'id="refreshBtn"', 'sklad refresh button can be disabled while loading'],
@@ -298,8 +299,9 @@ let passed = 0;
   const label = 'sklad uses native Supabase RPC results';
   const valid = runtime.includes('const db=createClient(SUPABASE_URL,SUPABASE_KEY);')
     && !html.includes('window.supabase')
-    && runtime.includes("await db.rpc('issue_item'")
-    && runtime.includes("await db.rpc('receive_item'")
+    && runtime.includes("const { data, error } = await ('person' in payload")
+    && runtime.includes("db.rpc('issue_item'")
+    && runtime.includes("db.rpc('receive_item'")
     && !runtime.includes('db.rpcResult(');
   if (!valid) { failed += 1; console.error(`not ok - ${label}`); }
   else { passed += 1; console.log(`ok - ${label}`); }
@@ -2689,7 +2691,7 @@ ${sharedSelectText}`;
   const required = [
     'function findItemForAction',
     "findItemForAction(id,'видача')",
-    "findItem(itemId, 'прихід')",
+    "findItem(draft.payload.itemId, draft.kind === 'issue' ? 'видача' : 'прихід')",
     "findItem(id, 'видалення')",
     "getItem(id, 'фото')",
     "findItemForAction(itemId,'історія')",
@@ -2956,7 +2958,6 @@ ${sharedSelectText}`;
     'id="newPrice" min="0.01" step="0.01"',
     'id="refillPriceI" min="0.01" step="0.01"',
     'id="editReceiptPrice" min="0.01" step="0.01"',
-    'p_price_unit: purchasePrice',
     'purchase_price_unit:purchasePrice',
     '<th>Ціна закупівлі</th>',
     'money(hasReceiptPrice?r.purchase_price_unit:item?.price_unit)',
@@ -2965,7 +2966,7 @@ ${sharedSelectText}`;
     "receipt.purchase_price_unit || item?.price_unit || ''",
     "PURCHASE_PRICE_RPC_UNAVAILABLE_KEY = 'sklad_purchase_price_rpc_unavailable_v1'",
     'try{localStorage.removeItem(PURCHASE_PRICE_RPC_UNAVAILABLE_KEY);}catch(e){}',
-    "p_price_unit: purchasePrice || null",
+    'p_price_unit: payload.purchasePrice || null',
     "db.rpc('update_inventory_receipt'",
     'data-supplier-preset="Епіцентр" data-supplier-target="refillSupplierI"',
     'data-supplier-preset="Епіцентр" data-supplier-target="editReceiptSupplier"',

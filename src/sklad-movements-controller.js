@@ -1,7 +1,15 @@
 // Згенеровано з src/sklad-movements-controller.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
+import { isUuid } from "./app-security.js";
 import { deleteInventoryResultFromRpcResponse } from "./sklad-state.js";
 import { adjustedStockAfterMovementEdit, buildIssueEditPatch, buildIssuePayload, buildReceiptEditPatch, buildReceiptPayload } from "./sklad-movements.js";
 import { dateInputToTimestamp, dateToInputValue } from "./sklad-dates.js";
+const movementLabels = { issue: "видачу", receipt: "надходження" };
+function movementStorageKey(kind) {
+  return `sklad_pending_${kind}`;
+}
+function movementKey({ payload }) {
+  return JSON.stringify({ ...payload, occurredAt: payload.occurredAt && dateToInputValue(payload.occurredAt) });
+}
 function isTransportError(error) {
   return Boolean(error) && !error.code;
 }
@@ -58,17 +66,80 @@ function createSkladMovementsController(options) {
     findItem = (id) => getItems().find((item) => item.id === id),
     createRequestId = () => globalThis.crypto.randomUUID()
   } = options;
-  const pendingRequests = /* @__PURE__ */ new Map();
-  function requestIdFor(kind, payload) {
-    const key = JSON.stringify(payload);
-    const current = pendingRequests.get(kind);
-    if (current && current.key === key) return current.id;
-    const id = createRequestId();
-    pendingRequests.set(kind, { key, id });
-    return id;
+  const pendingMovements = { issue: readAttempt("issue"), receipt: readAttempt("receipt") };
+  const sending = /* @__PURE__ */ new Set();
+  function readAttempt(kind) {
+    try {
+      const raw = document?.defaultView?.sessionStorage.getItem(movementStorageKey(kind));
+      const saved = JSON.parse(raw ?? "null");
+      if (!saved || !isUuid(saved.id) || typeof saved.itemName !== "string" || typeof saved.unit !== "string" || !saved.payload) return null;
+      const info = { id: saved.id, itemName: saved.itemName, unit: saved.unit };
+      if (kind === "issue" && "person" in saved.payload) {
+        const parsed = buildIssuePayload(saved.payload);
+        return parsed.ok ? { ...info, kind, payload: parsed.value } : null;
+      }
+      if (kind === "receipt" && "supplier" in saved.payload) {
+        const parsed = buildReceiptPayload(saved.payload);
+        return parsed.ok ? { ...info, kind, payload: parsed.value } : null;
+      }
+    } catch (error) {
+      warn("stock movement restore failed", error);
+    }
+    return null;
   }
-  function settleRequest(kind, error) {
-    if (!error || !isTransportError(error)) pendingRequests.delete(kind);
+  function saveAttempt(kind, attempt) {
+    pendingMovements[kind] = attempt;
+    try {
+      const storage = document?.defaultView?.sessionStorage;
+      if (attempt) storage?.setItem(movementStorageKey(kind), JSON.stringify(attempt));
+      else storage?.removeItem(movementStorageKey(kind));
+    } catch (error) {
+      warn("stock movement storage failed", error);
+    }
+  }
+  function renderPendingMovement(kind) {
+    const row = document?.getElementById(`pending-movement-${kind}`);
+    if (!row) return;
+    const attempt = pendingMovements[kind];
+    row.hidden = !attempt;
+    if (!attempt) return;
+    const { payload } = attempt;
+    const person = "person" in payload ? payload.person : payload.supplier;
+    const date = payload.occurredAt && new Date(payload.occurredAt).toLocaleDateString("uk-UA");
+    row.querySelector("[data-pending-movement-summary]").textContent = [attempt.itemName, `${payload.quantity} ${attempt.unit}`.trimEnd(), date, person].filter(Boolean).join(" · ");
+  }
+  function chooseAttempt(draft) {
+    const current = pendingMovements[draft.kind];
+    if (current) {
+      if (movementKey(current) === movementKey(draft)) return current;
+      toast(`Спочатку повторіть незавершену ${movementLabels[draft.kind]}.`, "error");
+      return null;
+    }
+    const item = findItem(draft.payload.itemId, draft.kind === "issue" ? "видача" : "прихід");
+    return item ? { ...draft, id: createRequestId(), itemName: item.name || "Товар", unit: item.unit } : null;
+  }
+  async function sendMovement(attempt) {
+    const { kind, payload, id } = attempt;
+    if (sending.has(kind)) return false;
+    sending.add(kind);
+    saveAttempt(kind, attempt);
+    try {
+      const common = { p_item_id: payload.itemId, p_qty: payload.quantity, p_note: payload.note, p_client_request_id: id };
+      const { data, error } = await ("person" in payload ? db.rpc("issue_item", { ...common, p_person: payload.person, p_issued_at: payload.occurredAt }) : db.rpc("receive_item", { ...common, p_supplier: payload.supplier, p_received_at: payload.occurredAt, p_price_unit: payload.purchasePrice || null }));
+      const rejection = error?.message?.match(/\b(insufficient_stock|item_not_found|invalid_quantity|invalid_purchase_price)\b/)?.[0];
+      if (!error || rejection) saveAttempt(kind, null);
+      if (error) {
+        const message = rejection === "insufficient_stock" ? "Недостатній залишок для видачі." : rejection || isTransportError(error) ? movementErrorMessage(error) : `Результат операції ще невідомий. Повторіть незавершену ${movementLabels[kind]}.`;
+        toast(message, "error");
+        return false;
+      }
+      const unit = inventoryUnit(data, attempt.unit);
+      toast("person" in payload ? `Видано: ${payload.quantity} ${unit} → ${payload.person}` : `Поповнено +${payload.quantity} ${unit}`, "success");
+      return true;
+    } finally {
+      sending.delete(kind);
+      renderPendingMovement(kind);
+    }
   }
   const state = {
     deletingLogId: null,
@@ -98,18 +169,8 @@ function createSkladMovementsController(options) {
     return Object.hasOwn(state, kind) ? state[kind] : null;
   }
   async function issueItem(itemId, quantity, person, note, occurredAt) {
-    const item = findItem(itemId, "видача");
-    if (!item) return false;
-    const args = { p_item_id: itemId, p_qty: quantity, p_person: person, p_note: note || null, p_issued_at: occurredAt || null };
-    const { data, error } = await db.rpc("issue_item", { ...args, p_client_request_id: requestIdFor("issue", args) });
-    settleRequest("issue", error);
-    if (error) {
-      if ((error.message || "").includes("insufficient_stock")) toast(`Недостатньо на складі — залишок ${item.quantity} ${item.unit}`, "error");
-      else toast(movementErrorMessage(error), "error");
-      return false;
-    }
-    const unit = inventoryUnit(data, item.unit);
-    toast(`Видано: ${quantity} ${unit} → ${person}`, "success");
+    const attempt = chooseAttempt({ kind: "issue", payload: { itemId, quantity, person, note: note || null, occurredAt: occurredAt || null } });
+    if (!attempt || !await sendMovement(attempt)) return false;
     await loadItems();
     return true;
   }
@@ -128,14 +189,25 @@ function createSkladMovementsController(options) {
       done();
     }
   }
-  async function submitIssue(button) {
-    const payload = buildIssuePayload({
+  function readIssueForm() {
+    return buildIssuePayload({
       itemId: document.getElementById("issueItemSel").value,
       quantity: document.getElementById("issueQtyI").value,
       person: document.getElementById("issuePersonI").value,
       note: document.getElementById("issueNoteI").value,
       occurredAt: dateInputToTimestamp(document.getElementById("issueDateI").value)
     });
+  }
+  function resetIssueForm() {
+    ["issueItemSel", "issueQtyI", "issuePersonI", "issueNoteI"].forEach((id) => {
+      document.getElementById(id).value = "";
+    });
+    document.getElementById("issueDateI").value = nowDate();
+    refreshSelect(document.getElementById("issueItemSel"));
+    document.getElementById("issueInfo").style.display = "none";
+  }
+  async function submitIssue(button) {
+    const payload = readIssueForm();
     if (!payload.ok) {
       const messages = { item: "Оберіть товар!", quantity: "Вкажіть кількість!", person: "Вкажіть, кому видаєте" };
       return toast(messages[payload.error] || "Перевірте дані видачі", "error");
@@ -145,12 +217,7 @@ function createSkladMovementsController(options) {
     try {
       const { itemId, quantity, person, note, occurredAt } = payload.value;
       if (!await issueItem(itemId, quantity, person, note, occurredAt)) return;
-      ["issueItemSel", "issueQtyI", "issuePersonI", "issueNoteI"].forEach((id) => {
-        document.getElementById(id).value = "";
-      });
-      document.getElementById("issueDateI").value = nowDate();
-      refreshSelect(document.getElementById("issueItemSel"));
-      document.getElementById("issueInfo").style.display = "none";
+      resetIssueForm();
       await loadRecentIssues();
     } catch (error) {
       warn("issue submit failed", error);
@@ -159,8 +226,8 @@ function createSkladMovementsController(options) {
       done();
     }
   }
-  async function submitReceipt(button) {
-    const payload = buildReceiptPayload({
+  function readReceiptForm() {
+    return buildReceiptPayload({
       itemId: document.getElementById("refillSel").value,
       quantity: document.getElementById("refillQtyI").value,
       purchasePrice: optionalPrice(document.getElementById("refillPriceI").value),
@@ -168,34 +235,58 @@ function createSkladMovementsController(options) {
       note: document.getElementById("refillNoteI").value,
       occurredAt: dateInputToTimestamp(document.getElementById("refillDateI").value)
     });
+  }
+  function resetReceiptForm() {
+    ["refillQtyI", "refillPriceI", "refillSupplierI", "refillNoteI", "refillSel"].forEach((id) => {
+      document.getElementById(id).value = "";
+    });
+    syncSupplierTags("refillSupplierI", "");
+    document.getElementById("refillDateI").value = nowDate();
+    document.getElementById("refillInfo").style.display = "none";
+  }
+  async function submitReceipt(button) {
+    const payload = readReceiptForm();
     if (!payload.ok) {
       const messages = { item: "Оберіть товар!", quantity: "Вкажіть кількість!", price: "Вкажіть коректну ціну закупівлі" };
       return toast(messages[payload.error] || "Перевірте дані приходу", "error");
     }
-    const { itemId, quantity, purchasePrice, supplier, note, occurredAt } = payload.value;
-    const item = findItem(itemId, "прихід");
-    if (!item) return;
+    const attempt = chooseAttempt({ kind: "receipt", payload: payload.value });
+    if (!attempt) return;
     const done = setButtonLoading(button, "Поповнюю…");
     if (!done) return;
     try {
-      const args = { p_item_id: itemId, p_qty: quantity, p_supplier: supplier || null, p_note: note || null, p_received_at: occurredAt || null, p_price_unit: purchasePrice || null };
-      const { data, error } = await db.rpc("receive_item", { ...args, p_client_request_id: requestIdFor("receipt", args) });
-      settleRequest("receipt", error);
-      if (error) return toast(movementErrorMessage(error), "error");
-      const unit = inventoryUnit(data, item.unit);
-      toast(`Поповнено +${quantity} ${unit}`, "success");
-      ["refillQtyI", "refillPriceI", "refillSupplierI", "refillNoteI", "refillSel"].forEach((id) => {
-        document.getElementById(id).value = "";
-      });
-      syncSupplierTags("refillSupplierI", "");
-      document.getElementById("refillDateI").value = nowDate();
-      document.getElementById("refillInfo").style.display = "none";
+      if (!await sendMovement(attempt)) return;
+      resetReceiptForm();
       await loadItems();
       populateSelects();
       renderLowStock();
     } catch (error) {
       warn("receipt submit failed", error);
       toast("Не вдалося зберегти прихід. Спробуйте ще раз.", "error");
+    } finally {
+      done();
+    }
+  }
+  async function resumeMovement(kind, button) {
+    const attempt = pendingMovements[kind];
+    if (!attempt) return;
+    const done = setButtonLoading(button, "Перевіряю…");
+    if (!done) return;
+    try {
+      if (!await sendMovement(attempt)) return;
+      if (kind === "issue") {
+        const draft = readIssueForm();
+        if (draft.ok && movementKey({ kind, payload: draft.value }) === movementKey(attempt)) resetIssueForm();
+        await Promise.all([loadItems(), loadLogs(), loadRecentIssues()]);
+      } else {
+        const draft = readReceiptForm();
+        if (draft.ok && movementKey({ kind, payload: draft.value }) === movementKey(attempt)) resetReceiptForm();
+        await Promise.all([loadItems(), loadReceipts()]);
+        renderLowStock();
+      }
+    } catch (error) {
+      warn("stock movement resume failed", error);
+      if (pendingMovements[kind]) toast(`Результат операції ще невідомий. Повторіть незавершену ${movementLabels[kind]}.`, "error");
     } finally {
       done();
     }
@@ -338,6 +429,8 @@ function createSkladMovementsController(options) {
     await loadItems();
     await loadReceipts();
   }
+  renderPendingMovement("issue");
+  renderPendingMovement("receipt");
   return {
     confirmDeleteLog,
     confirmDeleteReceipt,
@@ -347,6 +440,7 @@ function createSkladMovementsController(options) {
     openEditLog,
     openEditReceipt,
     pending,
+    resumeMovement,
     runDelete,
     saveEditLog,
     saveEditReceipt,
