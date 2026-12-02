@@ -196,3 +196,45 @@ test('the legacy draft restores its original request id and baseline', async () 
   assert.deepEqual(calls, [{ p_rows: rows, p_note: note, p_client_request_id: id }]);
   assert.equal(backups.length, 0);
 });
+
+test('retry sends the saved row order after a catalog reorder, while a new count gets a new id', async () => {
+  const storage = draftStorage();
+  const calls = [];
+  const initialId = '10000000-0000-4000-8000-000000000011';
+  const changedId = '10000000-0000-4000-8000-000000000012';
+  const ids = [initialId, changedId];
+  const options = {
+    storage,
+    createRequestId: () => ids.shift(),
+    db: { rpc: async (_name, args) => {
+      calls.push(args);
+      return { data: null, error: { message: 'offline' } };
+    } },
+  };
+  const lamp = { id: 2, name: 'Лампа', quantity: 10 };
+  const filter = { id: 1, name: 'Фільтр', quantity: 5 };
+  const first = makeController([lamp, filter], options);
+  first.controller.init();
+  first.controller.input(2, '9');
+  first.controller.input(1, '4');
+  first.elements.get('auditNote').value = 'Дві позиції';
+  await first.controller.confirm();
+  assert.deepEqual(calls[0], {
+    p_rows: [{ item_id: 2, qty_before: 10, qty_actual: 9 }, { item_id: 1, qty_before: 5, qty_actual: 4 }],
+    p_note: 'Дві позиції',
+    p_client_request_id: initialId,
+  });
+
+  const reloaded = makeController([filter, { ...lamp, name: 'Якір' }], options);
+  reloaded.controller.init();
+  await reloaded.controller.confirm();
+  assert.deepEqual(calls[1], calls[0]);
+
+  reloaded.controller.input(2, '8');
+  await reloaded.controller.confirm();
+  assert.deepEqual(calls[2], {
+    p_rows: [{ item_id: 1, qty_before: 5, qty_actual: 4 }, { item_id: 2, qty_before: 10, qty_actual: 8 }],
+    p_note: 'Дві позиції',
+    p_client_request_id: changedId,
+  });
+});
