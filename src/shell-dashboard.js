@@ -164,7 +164,11 @@ function renderWorks(data, monthName, state) {
         <span class="home-muted" role="status">Заявку перенесено у виконані.</span>
         ${actionButton("Скасувати", `data-ticket-undo="${escapeHtml(state.undoClose.closeId)}" aria-label="Скасувати закриття заявки"`)}
     </div>` : "";
-  const tabs = state ? `<div class="home-inline" role="group" aria-label="Стан робіт">${actionButton(openLabel, `data-works-view="active" aria-pressed="${state.worksView === "active"}"`)}${actionButton("Виконані", `data-works-view="done" aria-pressed="${state.worksView === "done"}"`)}</div>${undo}` : "";
+  const segment = (label, view) => {
+    const pressed = state?.worksView === view;
+    return `<button type="button" class="home-segment md-state-layer" data-works-view="${view}" aria-pressed="${pressed}">${pressed ? icon("check") : ""}<span>${label}</span></button>`;
+  };
+  const tabs = state ? `<div class="home-segmented" role="group" aria-label="Стан робіт">${segment(openLabel, "active")}${segment("Виконані", "done")}</div>${undo}` : "";
   const footer = go("completed-work", "Додати виконану роботу", "add");
   if (state?.worksView === "active") {
     const ordered = tickets ? [...tickets].sort((a, b) => Number(Boolean(a.worker_role)) - Number(Boolean(b.worker_role))) : [];
