@@ -23,6 +23,21 @@ function parseDraft(value) {
   const request = source.request && typeof source.request.key === "string" && typeof source.request.id === "string" ? source.request : null;
   return { data, baseline, startedAt: source.startedAt, request, note: typeof source.note === "string" ? source.note : "" };
 }
+function matchingSubmittedPayload(key, current) {
+  try {
+    const submitted = JSON.parse(key);
+    if (!submitted || submitted.note !== current.note || !Array.isArray(submitted.rows) || submitted.rows.length !== current.rows.length) return null;
+    const remaining = new Map(current.rows.map((row) => [row.item_id, row]));
+    for (const row of submitted.rows) {
+      const match = remaining.get(row.item_id);
+      if (!match || match.qty_before !== row.qty_before || match.qty_actual !== row.qty_actual) return null;
+      remaining.delete(row.item_id);
+    }
+    return remaining.size === 0 ? submitted : null;
+  } catch {
+    return null;
+  }
+}
 function isBackupKey(key) {
   return key === legacyDraftKey || key.startsWith(backupPrefix) && isUuid(key.slice(backupPrefix.length));
 }
@@ -287,9 +302,13 @@ function createSkladAuditController(options) {
     const { countedItems } = calculateAuditSummary(current, auditData);
     if (!countedItems.length) return toast("Спочатку перерахуйте хоча б один товар", "error");
     const rows = countedItems.map((item) => ({ item_id: item.id, qty_before: baseline[item.id] ?? item.quantity, qty_actual: auditData[item.id] }));
-    const note = document.getElementById("auditNote")?.value.trim() || "";
-    const key = JSON.stringify({ rows, note });
-    if (request?.key !== key) request = { key, id: (options.createRequestId || (() => crypto.randomUUID()))() };
+    const note = noteField()?.value.trim() || "";
+    const currentPayload = { rows, note };
+    const submitted = request && matchingSubmittedPayload(request.key, currentPayload);
+    const payload = submitted ?? currentPayload;
+    if (!submitted || !request) {
+      request = { key: JSON.stringify(payload), id: (options.createRequestId || (() => crypto.randomUUID()))() };
+    }
     persist();
     busy = true;
     const button = document.querySelector?.('[data-sklad-action="audit-confirm-save"]');
@@ -298,7 +317,7 @@ function createSkladAuditController(options) {
       button.setAttribute("aria-busy", "true");
     }
     try {
-      const { data, error } = await db.rpc("complete_inventory_audit", { p_rows: rows, p_note: note || null, p_client_request_id: request.id });
+      const { data, error } = await db.rpc("complete_inventory_audit", { p_rows: payload.rows, p_note: payload.note || null, p_client_request_id: request.id });
       if (error || !data) {
         const conflict = error?.message?.includes("inventory_changed");
         toast(conflict ? "Залишки змінилися. Чернетку збережено. Оновіть дані й повторно перерахуйте змінені товари." : "Інвентаризацію не підтверджено. Чернетку збережено — спробуйте ще раз.", "error");

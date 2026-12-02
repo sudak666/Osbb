@@ -5,6 +5,11 @@ import type { SupabaseLike, ToastFn } from './controller-types.ts';
 
 interface AuditItem { id: number | string; quantity: number; name?: string | null; category?: string | null; unit?: string | null }
 
+interface AuditPayload {
+  rows: { item_id: number | string; qty_before: number; qty_actual: number }[];
+  note: string;
+}
+
 interface AuditDraft {
   data: AuditData;
   baseline: Record<string, number>;
@@ -36,6 +41,22 @@ function parseDraft(value: unknown): AuditDraft | null {
   }
   const request = source.request && typeof source.request.key === 'string' && typeof source.request.id === 'string' ? source.request : null;
   return { data, baseline, startedAt: source.startedAt, request, note: typeof source.note === 'string' ? source.note : '' };
+}
+
+function matchingSubmittedPayload(key: string, current: AuditPayload): AuditPayload | null {
+  try {
+    const submitted = JSON.parse(key) as AuditPayload | null;
+    if (!submitted || submitted.note !== current.note || !Array.isArray(submitted.rows) || submitted.rows.length !== current.rows.length) return null;
+    const remaining = new Map(current.rows.map(row => [row.item_id, row]));
+    for (const row of submitted.rows) {
+      const match = remaining.get(row.item_id);
+      if (!match || match.qty_before !== row.qty_before || match.qty_actual !== row.qty_actual) return null;
+      remaining.delete(row.item_id);
+    }
+    return remaining.size === 0 ? submitted : null;
+  } catch {
+    return null;
+  }
 }
 
 function isBackupKey(key: string): boolean {
@@ -304,15 +325,20 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     const current = items();
     const { countedItems } = calculateAuditSummary(current, auditData);
     if (!countedItems.length) return toast('Спочатку перерахуйте хоча б один товар', 'error');
-    const rows = countedItems.map(item => ({ item_id:item.id, qty_before:baseline[item.id] ?? item.quantity, qty_actual:auditData[item.id] }));
-    const note = (document.getElementById('auditNote') as HTMLTextAreaElement | null)?.value.trim() || '';
-    const key = JSON.stringify({ rows, note });
-    if (request?.key !== key) request = { key, id:(options.createRequestId || (() => crypto.randomUUID()))() };
+    const rows = countedItems.map(item => ({ item_id: item.id, qty_before: baseline[item.id] ?? item.quantity, qty_actual: auditData[item.id]! }));
+    const note = noteField()?.value.trim() || '';
+    const currentPayload = { rows, note };
+    const submitted = request && matchingSubmittedPayload(request.key, currentPayload);
+    // Сервер звіряє порядок рядків, тож повтор надсилає первісний масив.
+    const payload = submitted ?? currentPayload;
+    if (!submitted || !request) {
+      request = { key: JSON.stringify(payload), id: (options.createRequestId || (() => crypto.randomUUID()))() };
+    }
     persist(); busy = true;
     const button = document.querySelector?.('[data-sklad-action="audit-confirm-save"]') as HTMLButtonElement | null;
     if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
     try {
-      const { data, error } = await db.rpc('complete_inventory_audit', { p_rows:rows, p_note:note || null, p_client_request_id:request.id });
+      const { data, error } = await db.rpc('complete_inventory_audit', { p_rows: payload.rows, p_note: payload.note || null, p_client_request_id: request.id });
       if (error || !data) {
         const conflict = error?.message?.includes('inventory_changed');
         toast(conflict ? 'Залишки змінилися. Чернетку збережено. Оновіть дані й повторно перерахуйте змінені товари.' : 'Інвентаризацію не підтверджено. Чернетку збережено — спробуйте ще раз.', 'error');
