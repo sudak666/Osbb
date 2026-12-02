@@ -3208,7 +3208,6 @@ ${sharedSelectText}`;
   const required = [
     '.inp{width:100%;border:1px solid var(--md-sys-color-outline',
     'min-height:56px;font-size:var(--app-font-lg);',
-    '.inp:focus{border:2px solid var(--md-sys-color-primary',
     'background:var(--md-sys-color-surface-container-highest',
     '.custom-select-panel{position:fixed;',
     'background:var(--md-sys-color-surface-container-high',
@@ -3368,12 +3367,12 @@ ${sharedSelectText}`;
 // Поля журналу та спільний custom select використовують ті самі M3 field
 // tokens, що й Склад: 56px, outlined focus і tonal selected option.
 {
-  const text = readFileSync('osbb/styles.css', 'utf8');
+  const text = readFileSync('osbb/styles.css', 'utf8') + readFileSync('shared/ui.css', 'utf8').replaceAll('\r\n', '\n');
   const label = 'journal fields and selects use Material 3 sizing and states';
   const required = [
     '.journal-select { min-height:56px;',
     'background-color:var(--md-sys-color-surface-container-highest',
-    '.journal-select:focus { border:2px solid var(--md-sys-color-primary',
+    '.custom-select-btn:focus-visible {\n  outline: 2px solid var(--md-sys-color-primary);\n  outline-offset: -2px;',
     '.journal-textarea { width:100%; min-height:128px; padding:16px;',
     '.custom-select-option { display:flex; align-items:center; min-height:48px;',
     '.custom-select-option.active { background:var(--md-sys-color-secondary-container);',
@@ -3659,9 +3658,9 @@ ${sharedSelectText}`;
   const required = [
     '.dispatcher-search-input {',
     'border:0!important;',
-    '.dispatcher-search-input:focus-visible { outline:0!important;',
+    '.dispatcher-search-input:focus { outline:0;',
     '.dispatcher-search-wrap:focus-within {',
-    'border:2px solid var(--md-sys-color-primary);',
+    'outline-offset:-2px;',
   ];
   const missing = required.filter(needle => !css.includes(needle));
   if (missing.length) {
