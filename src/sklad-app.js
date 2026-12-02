@@ -189,7 +189,7 @@ itemCrudController=createSkladItemCrudController({db,document,categories:catBadg
   renderLowStock:renderAddLow,requestDeletePin:showDeletePinModal,runDeleteRpc:runDeleteInventoryRpc,toast});
 
 const auditController=createSkladAuditController({
-  db,document,storage:localStorage,
+  db,document,storage:sessionStorage,backupStorage:localStorage,
   getItems:()=>allItems,
   itemMatchesSearch,
   updateResultSummary,
@@ -197,6 +197,12 @@ const auditController=createSkladAuditController({
   categoryIcons:catIconHtml,
   defaultCategoryIcon:catIconHtmlDefault,
   toast,openModal,closeModal,loadItems,
+});
+window.addEventListener('pagehide',event=>{
+  if(!event.persisted) auditController.closeDraft();
+});
+window.addEventListener('storage',event=>{
+  if(event.storageArea===localStorage && document.getElementById('page-audit')?.classList.contains('active')) auditController.renderBackups();
 });
 const initAudit=()=>auditController.init();
 const renderAuditList=()=>auditController.render();
@@ -526,6 +532,10 @@ function bindPriceBadgeActions(){
 function bindAuditListDelegation(){
   const list=document.getElementById('auditList');
   if(!list) return;
+  document.getElementById('auditDraftRecoveryList')?.addEventListener('click',event=>{
+    const button=event.target.closest('[data-audit-restore]');
+    if(button) auditController.restoreDraft(button.dataset.auditRestore);
+  });
   list.addEventListener('input',(event)=>{
     const input=event.target.closest('[data-audit-input]');
     if(!input) return;

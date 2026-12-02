@@ -376,6 +376,10 @@ window.addEventListener('message',event=>{
         <div class="audit-progress-wrap"><div id="auditStats" class="list-summary"></div><div class="pbar" id="auditProgress" role="progressbar" aria-label="Прогрес інвентаризації" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="pfill" id="auditProgressFill" style="width:0%;background:var(--brand);"></div></div></div>
       </div>
     </div>
+    <div id="auditDraftRecovery" class="info-callout pending-movement" hidden>
+      <strong>Збережені чернетки</strong>
+      <div id="auditDraftRecoveryList" class="items-hero-actions"></div>
+    </div>
     <div class="audit-legend">
       <span class="audit-legend-chip"><span class="audit-legend-dot surplus"></span>Надлишок</span>
       <span class="audit-legend-chip"><span class="audit-legend-dot shortage"></span>Нестача</span>

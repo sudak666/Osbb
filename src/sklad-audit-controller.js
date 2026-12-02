@@ -1,6 +1,31 @@
 // Згенеровано з src/sklad-audit-controller.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
-import { escapeHtml } from "./app-security.js";
+import { escapeHtml, isUuid } from "./app-security.js";
 import { calculateAuditSummary, createAuditData, parseAuditQuantity } from "./sklad-audit.js";
+const activeDraftKey = "sklad_audit_active_v2";
+const backupPrefix = "sklad_audit_draft_v2:";
+const legacyDraftKey = "sklad_audit_draft_v1";
+function hasDraft(draft) {
+  return Boolean(draft.request || draft.note.trim() || Object.values(draft.data).some((value) => value !== null));
+}
+function parseDraft(value) {
+  if (!value || typeof value !== "object") return null;
+  const source = value;
+  if (!source.data || !source.baseline || typeof source.startedAt !== "string" || !Number.isFinite(Date.parse(source.startedAt))) return null;
+  const data = {};
+  const baseline = {};
+  for (const [id, value2] of Object.entries(source.data)) {
+    if (!/^\d+$/.test(id) || !Number.isFinite(source.baseline[id])) continue;
+    const quantity = parseAuditQuantity(value2);
+    if (quantity === null) continue;
+    data[id] = quantity;
+    baseline[id] = source.baseline[id];
+  }
+  const request = source.request && typeof source.request.key === "string" && typeof source.request.id === "string" ? source.request : null;
+  return { data, baseline, startedAt: source.startedAt, request, note: typeof source.note === "string" ? source.note : "" };
+}
+function isBackupKey(key) {
+  return key === legacyDraftKey || key.startsWith(backupPrefix) && isUuid(key.slice(backupPrefix.length));
+}
 function createSkladAuditController(options) {
   const {
     db,
@@ -24,14 +49,87 @@ function createSkladAuditController(options) {
   let startedAt = (/* @__PURE__ */ new Date()).toISOString();
   let baseline = {};
   let request = null;
-  const draftKey = "sklad_audit_draft_v1";
+  const { storage, backupStorage } = options;
+  let backupKey = null;
   const items = () => getItems();
-  function persist() {
+  const noteField = () => document.getElementById("auditNote");
+  function snapshot() {
+    return { data: auditData, baseline, startedAt, request, note: noteField()?.value || "" };
+  }
+  function readBackup(key) {
+    if (!isBackupKey(key)) return null;
     try {
-      options.storage?.setItem(draftKey, JSON.stringify({ data: auditData, baseline, startedAt, request, note: document.getElementById("auditNote")?.value || "" }));
+      const raw = backupStorage?.getItem(key);
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      const draft = parseDraft(key === legacyDraftKey ? saved : saved?.draft);
+      return draft && hasDraft(draft) ? { key, raw, draft, closed: key === legacyDraftKey || saved.closed === true } : null;
     } catch {
-      toast("Не вдалося зберегти чернетку на пристрої. Не закривайте вкладку.", "error");
+      return null;
     }
+  }
+  function applyDraft(draft) {
+    auditData = { ...createAuditData(items()), ...draft.data };
+    baseline = draft.baseline;
+    startedAt = draft.startedAt;
+    request = draft.request;
+    const note = noteField();
+    if (note) note.value = draft.note;
+  }
+  function renderBackups() {
+    const panel = document.getElementById("auditDraftRecovery");
+    const list = document.getElementById("auditDraftRecoveryList");
+    if (!panel || !list) return;
+    let entries = [];
+    if (!hasDraft(snapshot()) && backupStorage) {
+      try {
+        const keys = Array.from({ length: backupStorage.length }, (_, index) => backupStorage.key(index));
+        entries = keys.filter((key) => Boolean(key) && key !== backupKey).map(readBackup).filter((entry) => entry !== null).sort((a, b) => b.draft.startedAt.localeCompare(a.draft.startedAt));
+      } catch {
+      }
+    }
+    panel.hidden = !entries.length;
+    list.innerHTML = entries.map(({ key, draft }) => {
+      const when = new Date(draft.startedAt).toLocaleString("uk-UA", { dateStyle: "short", timeStyle: "short" });
+      const count = Object.keys(draft.data).length;
+      const title = [when, `${count} поз.`, draft.note.trim().slice(0, 100)].filter(Boolean).join(" · ");
+      return `<button type="button" class="btn btn-outlined btn-sm md-state-layer" data-audit-restore="${escapeHtml(key)}">Відновити · ${escapeHtml(title)}</button>`;
+    }).join("");
+  }
+  function persist(closed = false) {
+    try {
+      const draft = snapshot();
+      const previousKey = backupKey;
+      backupKey = hasDraft(draft) && backupStorage ? backupKey ?? backupPrefix + crypto.randomUUID() : null;
+      storage?.setItem(activeDraftKey, JSON.stringify({ key: backupKey, draft }));
+      if (backupKey) backupStorage?.setItem(backupKey, JSON.stringify({ draft, closed }));
+      else if (previousKey) backupStorage?.removeItem(previousKey);
+    } catch {
+      if (!closed) toast("Не вдалося зберегти чернетку на пристрої. Не закривайте вкладку.", "error");
+      return false;
+    }
+    if (!closed) renderBackups();
+    return true;
+  }
+  function restoreDraft(key) {
+    if (busy || hasDraft(snapshot())) return;
+    const saved = readBackup(key);
+    if (!saved) {
+      renderBackups();
+      return;
+    }
+    applyDraft(saved.draft);
+    if (persist() && saved.closed) {
+      try {
+        if (backupStorage?.getItem(key) === saved.raw) backupStorage.removeItem(key);
+      } catch {
+      }
+    }
+    init();
+    document.getElementById("auditSearch")?.focus();
+  }
+  function closeDraft() {
+    if (initialized && hasDraft(snapshot())) persist(true);
   }
   function reset() {
     auditData = createAuditData(items());
@@ -91,29 +189,24 @@ function createSkladAuditController(options) {
     if (!initialized) {
       auditData = createAuditData(items());
       try {
-        const saved = JSON.parse(options.storage?.getItem(draftKey) || "null");
-        if (saved && saved.data && saved.baseline) {
-          for (const [id, value] of Object.entries(saved.data)) {
-            const parsed = parseAuditQuantity(value);
-            if (parsed !== null && Number.isFinite(saved.baseline[id])) {
-              auditData[id] = parsed;
-              baseline[id] = saved.baseline[id];
-            }
-          }
-          if (typeof saved.startedAt === "string" && Number.isFinite(Date.parse(saved.startedAt))) startedAt = saved.startedAt;
-          if (saved.request && typeof saved.request.key === "string" && typeof saved.request.id === "string") request = saved.request;
-          const note = document.getElementById("auditNote");
-          if (note) note.value = typeof saved.note === "string" ? saved.note : "";
+        const saved = JSON.parse(storage?.getItem(activeDraftKey) || "null");
+        const draft = parseDraft(saved?.draft);
+        if (draft) {
+          applyDraft(draft);
+          const previous = typeof saved.key === "string" && saved.key !== legacyDraftKey ? readBackup(saved.key) : null;
+          if (previous?.closed && JSON.stringify(previous.draft) === JSON.stringify(draft)) backupKey = previous.key;
+          if (hasDraft(draft)) persist();
         }
       } catch {
       }
       initialized = true;
-      document.getElementById("auditNote")?.addEventListener?.("input", persist);
+      noteField()?.addEventListener?.("input", () => persist());
     }
     for (const item of items()) if (!(item.id in auditData)) auditData[item.id] = null;
     const date = document.getElementById("auditDate");
     if (date) date.textContent = "Розпочато: " + new Date(startedAt).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
     render();
+    renderBackups();
   }
   function refreshStock() {
     const active = document.activeElement;
@@ -229,7 +322,7 @@ function createSkladAuditController(options) {
       }
     }
   }
-  return { clear, confirm, fillCurrent, fillZeros, init, input, openConfirm, refreshStock, render };
+  return { clear, closeDraft, confirm, fillCurrent, fillZeros, init, input, openConfirm, refreshStock, render, renderBackups, restoreDraft };
 }
 export {
   createSkladAuditController
