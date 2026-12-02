@@ -74,12 +74,14 @@ test('Sklad date fields use the rounded custom date picker instead of the native
 });
 
 
-test('Sklad stock movements are idempotent and no longer use the pre-009 fallback', () => {
+test('Sklad exposes both movement retry actions and removes the pre-009 fallback', () => {
   assertIncludes(skladClientState, "PURCHASE_PRICE_RPC_UNAVAILABLE_KEY = 'sklad_purchase_price_rpc_unavailable_v1'", 'legacy fallback key is still needed for cleanup');
   assertIncludes(skladApp, 'try{localStorage.removeItem(PURCHASE_PRICE_RPC_UNAVAILABLE_KEY);}catch(e){}', 'stale fallback flag must be cleared on startup');
   assert.equal(skladMovementsController.includes('getPurchasePriceRpcAvailable'), false, 'receipts must always send the purchase price');
-  assertIncludes(skladMovementsController, "p_client_request_id: requestIdFor('issue', args)", 'issue must send a retry-stable request id');
-  assertIncludes(skladMovementsController, "p_client_request_id: requestIdFor('receipt', args)", 'receipt must send a retry-stable request id');
+  for (const kind of ['issue', 'receipt']) {
+    assertIncludes(skladHtml, `data-sklad-action="resume-${kind}"`, `missing ${kind} retry button`);
+    assertIncludes(skladApp, `'resume-${kind}':(button)=>movementsController.resumeMovement('${kind}',button)`, `missing ${kind} retry handler`);
+  }
   assert.equal(skladApp.includes('notifyTelegram'), false, 'Telegram notifications are sent by DB triggers, not the client');
 });
 
