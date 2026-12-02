@@ -124,11 +124,11 @@ function renderGarbage(data, monthName, canEdit) {
   const g = data.value;
   const status = g.recorded ? `<p class="home-status is-ok">${icon("check_circle")}<span><strong>${g.bins}</strong> ${plural(g.bins, "бак", "баки", "баків")} внесено${g.time ? ` о <time>${escapeHtml(g.time)}</time>` : ""}</span></p>` : `<p class="home-status is-warn">${icon("pending")}<span>Сьогодні ще не записано</span></p>`;
   const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${plural(g.monthDays, "день", "дні", "днів")}, ${g.monthBins} ${plural(g.monthBins, "бак", "баки", "баків")}</p>`;
-  const form = canEdit ? `<form class="home-inline" data-dashboard-garbage${g.recorded ? " hidden" : ""}>
+  const form = canEdit ? `<form id="home-garbage-form" class="home-inline" data-dashboard-garbage${g.recorded ? " hidden" : ""}>
         <label class="home-field">Кількість баків<input name="bins" type="number" inputmode="numeric" min="0" max="999" step="1" ${g.recorded ? `value="${g.bins}"` : ""} required></label>
         <button class="home-btn home-btn--tonal md-state-layer" type="submit">Зберегти</button>
     </form>` : "";
-  const edit = canEdit && g.recorded ? actionButton("Змінити", "data-garbage-edit", "outlined", "edit") : "";
+  const edit = canEdit && g.recorded ? actionButton("Змінити", 'data-garbage-edit aria-controls="home-garbage-form" aria-expanded="false"', "outlined", "edit") : "";
   return card("garbage", "Вивіз сміття", "delete", `<div class="home-inline">${status}${edit}</div>` + form + month, go("garbage", "Журнал сміття", "chevron_right", "text", "today"));
 }
 function renderStock(data, canEdit) {
@@ -172,7 +172,7 @@ function renderWorks(data, monthName, state) {
       const id = escapeHtml(ticket.id);
       const status = ticket.started ? "В роботі" : ticket.worker_role ? "Передано" : "Без виконавця";
       const worker = ticket.worker_role ? ` · ${escapeHtml(ROLE_LABELS[ticket.worker_role])}` : "";
-      const buttons = ticket.worker_role ? actionButton("Змінити виконавця", `data-ticket-reassign="${id}"`, "text") + (ticket.started ? "" : actionButton("Взяти в роботу", `data-ticket-start="${id}"`)) + actionButton("Готово", `data-ticket-done="${id}"`) : actionButton("Призначити", `data-ticket-assign="${id}"`);
+      const buttons = ticket.worker_role ? actionButton("Змінити виконавця", `data-ticket-reassign="${id}"`, "outlined", "person") + (ticket.started ? "" : actionButton("Взяти в роботу", `data-ticket-start="${id}"`)) + actionButton("Готово", `data-ticket-done="${id}"`) : actionButton("Призначити", `data-ticket-assign="${id}"`);
       return `<li class="home-row home-ticket">
                     <span class="home-row-main"><strong>${escapeHtml(ticket.description)}</strong><small>${escapeHtml(ticket.location)} · ${status}${worker}</small></span>
                     <div class="home-inline"><button type="button" class="home-btn home-btn--outlined home-ticket-edit md-state-layer" data-ticket-edit="${id}" aria-label="Редагувати заявку" data-tip="Редагувати заявку">${icon("edit")}</button>${buttons}</div>

@@ -40,8 +40,8 @@ const twoDigits = (value: number) => String(value).padStart(2, '0');
 const clockTime = (date: Date) => `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
 const dateKey = (date: Date) => `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
 
-function radio(name: string, value: string, label: string, checked = false): string {
-    return `<label class="home-choice md-state-layer"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? ' checked' : ''} required><span>${escapeHtml(label)}</span></label>`;
+function radio(name: string, value: string, label: string, checked = false, stock = ''): string {
+    return `<label class="home-choice md-state-layer"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? ' checked' : ''} required><span>${escapeHtml(label)}</span>${stock ? ` <span class="home-choice-stock">${escapeHtml(stock)}</span>` : ''}</label>`;
 }
 
 function workerOptions(exclude?: StaffRole): string {
@@ -385,7 +385,9 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             const selected = choices.querySelector<HTMLInputElement>('input:checked')?.value;
             const words = search.value.trim().toLocaleLowerCase('uk').split(/\s+/);
             const matches = items.filter(item => words.every(word => (item.name ?? '').toLocaleLowerCase('uk').includes(word)));
-            choices.innerHTML = matches.map(item => radio('item', String(item.id), `${item.name} · ${item.quantity} ${item.unit ?? ''}`.trimEnd(), String(item.id) === selected)).join('')
+            choices.innerHTML = matches.map(item =>
+                radio('item', String(item.id), item.name ?? '', String(item.id) === selected, `${item.quantity} ${item.unit ?? ''}`.trimEnd()),
+            ).join('')
                 || '<p class="home-muted">Товарів не знайдено.</p>';
         };
         search.addEventListener('input', filter);
@@ -417,7 +419,11 @@ export function bindDashboardActions({ container, client, now, getItems, getGarb
             });
         } else if (button.hasAttribute('data-garbage-edit')) {
             const form = container.querySelector<HTMLFormElement>('[data-dashboard-garbage]');
-            if (form) { form.hidden = false; form.querySelector('input')?.focus(); }
+            if (form) {
+                form.hidden = false;
+                button.setAttribute('aria-expanded', 'true');
+                form.querySelector('input')?.focus();
+            }
         } else if (button.hasAttribute('data-dashboard-issue')) openIssue();
         else if (button.hasAttribute('data-dashboard-ticket')) void showTickets(true);
         else if (button.hasAttribute('data-tickets-unlock')) void showTickets(false);
