@@ -197,7 +197,7 @@ test('the legacy draft restores its original request id and baseline', async () 
   assert.equal(backups.length, 0);
 });
 
-test('retry sends the saved row order after a catalog reorder, while a new count gets a new id', async () => {
+test('a pending retry locks edits and preserves the sent rows until the server rejects it', async () => {
   const storage = draftStorage();
   const calls = [];
   const initialId = '10000000-0000-4000-8000-000000000011';
@@ -208,7 +208,7 @@ test('retry sends the saved row order after a catalog reorder, while a new count
     createRequestId: () => ids.shift(),
     db: { rpc: async (_name, args) => {
       calls.push(args);
-      return { data: null, error: { message: 'offline' } };
+      return { data: null, error: { message: calls.length === 2 ? 'inventory_changed' : 'offline' } };
     } },
   };
   const lamp = { id: 2, name: 'Лампа', quantity: 10 };
@@ -227,8 +227,16 @@ test('retry sends the saved row order after a catalog reorder, while a new count
 
   const reloaded = makeController([filter, { ...lamp, name: 'Якір' }], options);
   reloaded.controller.init();
+  assert.equal(reloaded.elements.get('auditNote').readOnly, true);
+  assert.match(reloaded.elements.get('auditList').innerHTML, /readonly/);
+  reloaded.controller.input(2, '8');
+  reloaded.controller.clear(1);
+  reloaded.controller.fillZeros();
+  reloaded.controller.fillCurrent();
+  assert.match(reloaded.elements.get('auditList').innerHTML, /value="9"/);
   await reloaded.controller.confirm();
   assert.deepEqual(calls[1], calls[0]);
+  assert.equal(reloaded.elements.get('auditNote').readOnly, false);
 
   reloaded.controller.input(2, '8');
   await reloaded.controller.confirm();
@@ -237,4 +245,34 @@ test('retry sends the saved row order after a catalog reorder, while a new count
     p_note: 'Дві позиції',
     p_client_request_id: changedId,
   });
+});
+
+test('confirming an older pending request preserves edits already saved in its draft', async () => {
+  const storage = draftStorage();
+  const requestId = '10000000-0000-4000-8000-000000000021';
+  const original = { rows: [{ item_id: 1, qty_before: 10, qty_actual: 9 }], note: 'Початкова примітка' };
+  storage.setItem('sklad_audit_active_v2', JSON.stringify({
+    key: null,
+    draft: {
+      data: { 1: 8 }, baseline: { 1: 10 }, note: 'Уточнений підрахунок', startedAt: '2026-12-02T08:00:00Z',
+      request: { key: JSON.stringify(original), id: requestId },
+    },
+  }));
+  const requests = [];
+  const f = makeController([{ id: 1, name: 'Лампа', quantity: 9 }], {
+    storage,
+    db: { rpc: async (_name, args) => {
+      requests.push(args);
+      return { data: 1, error: null };
+    } },
+  });
+  f.controller.init();
+  assert.equal(f.elements.get('auditNote').readOnly, true);
+  await f.controller.confirm();
+  assert.deepEqual(requests, [{ p_rows: original.rows, p_note: original.note, p_client_request_id: requestId }]);
+  const { draft } = JSON.parse(storage.getItem('sklad_audit_active_v2'));
+  assert.equal(draft.request, null);
+  assert.equal(draft.data[1], 8);
+  assert.equal(draft.note, 'Уточнений підрахунок');
+  assert.equal(f.elements.get('auditNote').readOnly, false);
 });

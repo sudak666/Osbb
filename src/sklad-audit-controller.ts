@@ -10,11 +10,13 @@ interface AuditPayload {
   note: string;
 }
 
+type AuditRequest = { key: string; id: string; rejected?: boolean };
+
 interface AuditDraft {
   data: AuditData;
   baseline: Record<string, number>;
   startedAt: string;
-  request: { key: string; id: string } | null;
+  request: AuditRequest | null;
   note: string;
 }
 
@@ -39,24 +41,32 @@ function parseDraft(value: unknown): AuditDraft | null {
     data[id] = quantity;
     baseline[id] = source.baseline[id];
   }
-  const request = source.request && typeof source.request.key === 'string' && typeof source.request.id === 'string' ? source.request : null;
+  const saved = source.request;
+  const request = saved && typeof saved.key === 'string' && typeof saved.id === 'string' && readSubmittedPayload(saved.key)
+    ? { key: saved.key, id: saved.id, rejected: saved.rejected === true } : null;
   return { data, baseline, startedAt: source.startedAt, request, note: typeof source.note === 'string' ? source.note : '' };
 }
 
-function matchingSubmittedPayload(key: string, current: AuditPayload): AuditPayload | null {
+function readSubmittedPayload(key: string): AuditPayload | null {
   try {
-    const submitted = JSON.parse(key) as AuditPayload | null;
-    if (!submitted || submitted.note !== current.note || !Array.isArray(submitted.rows) || submitted.rows.length !== current.rows.length) return null;
-    const remaining = new Map(current.rows.map(row => [row.item_id, row]));
-    for (const row of submitted.rows) {
-      const match = remaining.get(row.item_id);
-      if (!match || match.qty_before !== row.qty_before || match.qty_actual !== row.qty_actual) return null;
-      remaining.delete(row.item_id);
-    }
-    return remaining.size === 0 ? submitted : null;
+    const payload = JSON.parse(key) as AuditPayload | null;
+    if (!payload || typeof payload.note !== 'string' || !Array.isArray(payload.rows) || !payload.rows.length) return null;
+    return payload.rows.every(row => row && ['string', 'number'].includes(typeof row.item_id)
+      && Number.isFinite(row.qty_before) && Number.isFinite(row.qty_actual)) ? payload : null;
   } catch {
     return null;
   }
+}
+
+function matchingSubmittedPayload(submitted: AuditPayload | null, current: AuditPayload): AuditPayload | null {
+  if (!submitted || submitted.note !== current.note || submitted.rows.length !== current.rows.length) return null;
+  const remaining = new Map(current.rows.map(row => [row.item_id, row]));
+  for (const row of submitted.rows) {
+    const match = remaining.get(row.item_id);
+    if (!match || match.qty_before !== row.qty_before || match.qty_actual !== row.qty_actual) return null;
+    remaining.delete(row.item_id);
+  }
+  return remaining.size === 0 ? submitted : null;
 }
 
 function isBackupKey(key: string): boolean {
@@ -91,11 +101,42 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
   let busy = false;
   let startedAt = new Date().toISOString();
   let baseline: Record<string, number> = {};
-  let request: { key: string; id: string } | null = null;
+  let request: AuditRequest | null = null;
   const { storage, backupStorage } = options;
   let backupKey: string | null = null;
   const items = () => getItems();
   const noteField = () => document.getElementById('auditNote') as HTMLInputElement | null;
+  const awaitingConfirmation = () => Boolean(request && !request.rejected);
+
+  function setPendingUi() {
+    const pending = awaitingConfirmation();
+    for (const id of ['auditPendingNotice', 'auditConfirmPending']) {
+      const notice = document.getElementById(id);
+      if (notice) notice.hidden = !pending;
+    }
+    const note = noteField();
+    if (note) note.readOnly = pending;
+    for (const field of document.querySelectorAll?.<HTMLInputElement>('[data-audit-input]') ?? []) field.readOnly = pending;
+    for (const button of document.querySelectorAll?.<HTMLButtonElement>('[data-audit-clear], [data-sklad-action="audit-fill-current"], [data-sklad-action="audit-fill-zeros"]') ?? []) {
+      button.disabled = pending;
+    }
+    const labels = {
+      auditOpenLabel: pending ? 'Перевірити збереження' : 'Завершити',
+      auditSaveLabel: pending ? 'Повторити збереження' : 'Зберегти і оновити',
+      auditCloseLabel: pending ? 'Закрити' : 'Скасувати',
+      auditConfirmTitle: pending ? 'Перевірити збереження акту' : 'Завершити інвентаризацію',
+    };
+    for (const [id, label] of Object.entries(labels)) {
+      const element = document.getElementById(id);
+      if (element) element.textContent = label;
+    }
+    const originalNote = document.getElementById('auditOriginalNote');
+    if (originalNote) {
+      const submitted = pending && request ? readSubmittedPayload(request.key) : null;
+      originalNote.hidden = !submitted || submitted.note === (note?.value.trim() || '');
+      originalNote.textContent = submitted?.note ? `Надіслана примітка — ${submitted.note}` : 'Попередній запит надіслано без примітки.';
+    }
+  }
 
   function snapshot(): AuditDraft {
     return { data: auditData, baseline, startedAt, request, note: noteField()?.value || '' };
@@ -202,6 +243,8 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     const visible = search ? current.filter(item => itemMatchesSearch(item, search)) : current;
     updateResultSummary('auditResultSummary', visible.length, current.length, search);
     updateStats(current);
+    setPendingUi();
+    const pending = awaitingConfirmation();
     const list = document.getElementById('auditList');
     if (!list) return;
     if (!visible.length) {
@@ -227,9 +270,9 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
           <span>За даними: <b>${escapeHtml(String(item.quantity ?? 0))} ${unit}</b></span>${diffHtml}</div></div>
         <div class="audit-item-control"><div class="audit-input-row">
           <input type="number" id="audit_${item.id}" name="audit_${item.id}" aria-label="Фактичний залишок: ${name}"
-            value="${counted ? actual : ''}" placeholder="?" min="0" step="any" class="audit-qty-input" data-audit-input data-item-id="${item.id}">
+            value="${counted ? actual : ''}" placeholder="?" min="0" step="any" class="audit-qty-input" data-audit-input data-item-id="${item.id}"${pending ? ' readonly' : ''}>
           <span class="audit-unit">${unit}</span></div>
-          ${counted ? `<button type="button" class="audit-reset-btn" data-audit-clear data-item-id="${item.id}"><span class="ms ic-12-2">close</span> скинути</button>` : ''}
+          ${counted ? `<button type="button" class="audit-reset-btn" data-audit-clear data-item-id="${item.id}"${pending ? ' disabled' : ''}><span class="ms ic-12-2">close</span> скинути</button>` : ''}
         </div></div>`;
     }).join('');
   }
@@ -249,7 +292,7 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
         }
       } catch { /* Invalid drafts never replace inventory data. */ }
       initialized = true;
-      noteField()?.addEventListener?.('input', () => persist());
+      noteField()?.addEventListener?.('input', () => { if (!awaitingConfirmation()) persist(); });
     }
     for (const item of items()) if (!(item.id in auditData)) auditData[item.id] = null;
     const date = document.getElementById('auditDate');
@@ -276,7 +319,7 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
   }
 
   function input(itemId: number | string, value: string) {
-    if (busy) return;
+    if (busy || awaitingConfirmation()) return;
     auditData[itemId] = parseAuditQuantity(value);
     // Поки поле у фокусі, підрахунок спирається на залишок, показаний у рядку.
     const item = displayedItems.find(candidate => String(candidate.id) === String(itemId));
@@ -304,51 +347,78 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     }
     updateStats(displayedItems);
   }
-  function clear(itemId: number | string) { if (busy) return; auditData[itemId] = null; delete baseline[itemId]; persist(); render(); }
-  function fillCurrent() { if (busy) return; auditData = createAuditData(items(), true); baseline = Object.fromEntries(items().map(item => [item.id, item.quantity])); persist(); render(); toast('Підставлено поточні залишки', 'success'); }
-  function fillZeros() { if (!busy) reset(); }
+  function clear(itemId: number | string) { if (busy || awaitingConfirmation()) return; auditData[itemId] = null; delete baseline[itemId]; persist(); render(); }
+  function fillCurrent() { if (busy || awaitingConfirmation()) return; auditData = createAuditData(items(), true); baseline = Object.fromEntries(items().map(item => [item.id, item.quantity])); persist(); render(); toast('Підставлено поточні залишки', 'success'); }
+  function fillZeros() { if (!busy && !awaitingConfirmation()) reset(); }
 
   function openConfirm() {
-    const summary = calculateAuditSummary(items(), auditData);
+    const submitted = awaitingConfirmation() && request ? readSubmittedPayload(request.key) : null;
+    const summary = submitted ? {
+      counted: submitted.rows.length,
+      uncounted: Math.max(0, items().length - submitted.rows.length),
+      surplus: submitted.rows.filter(row => row.qty_actual > row.qty_before).length,
+      shortage: submitted.rows.filter(row => row.qty_actual < row.qty_before).length,
+    } : calculateAuditSummary(items(), auditData);
+    setPendingUi();
     const target = document.getElementById('auditSummary');
     if (target) target.innerHTML = `<div class="audit-summary-grid">
       <div class="audit-summary-tile"><div class="audit-summary-value counted">${summary.counted}</div><div class="audit-summary-label">Перераховано</div></div>
       <div class="audit-summary-tile"><div class="audit-summary-value uncounted">${summary.uncounted}</div><div class="audit-summary-label">Не перераховано</div></div>
       <div class="audit-summary-tile"><div class="audit-summary-value surplus">${summary.surplus}</div><div class="audit-summary-label">Надлишок</div></div>
       <div class="audit-summary-tile"><div class="audit-summary-value shortage">${summary.shortage}</div><div class="audit-summary-label">Нестача</div></div></div>
-      ${summary.uncounted > 0 ? `<div class="audit-summary-warning"><span class="ms ic-14-2">warning</span> ${summary.uncounted} товарів не будуть оновлені (поле порожнє)</div>` : ''}`;
+      ${!submitted && summary.uncounted > 0 ? `<div class="audit-summary-warning"><span class="ms ic-14-2">warning</span> ${summary.uncounted} товарів не будуть оновлені (поле порожнє)</div>` : ''}`;
+    document.querySelector?.('[data-sklad-action="audit-confirm-save"]')?.toggleAttribute('data-modal-initial-focus', Boolean(submitted));
     openModal('auditModal');
   }
 
   async function confirm() {
     if (busy) return;
-    const current = items();
-    const { countedItems } = calculateAuditSummary(current, auditData);
-    if (!countedItems.length) return toast('Спочатку перерахуйте хоча б один товар', 'error');
+    const original = request ? readSubmittedPayload(request.key) : null;
+    const pending = awaitingConfirmation() ? original : null;
+    const { countedItems } = calculateAuditSummary(items(), auditData);
+    if (!pending && !countedItems.length) return toast('Спочатку перерахуйте хоча б один товар', 'error');
     const rows = countedItems.map(item => ({ item_id: item.id, qty_before: baseline[item.id] ?? item.quantity, qty_actual: auditData[item.id]! }));
     const note = noteField()?.value.trim() || '';
     const currentPayload = { rows, note };
-    const submitted = request && matchingSubmittedPayload(request.key, currentPayload);
-    // Сервер звіряє порядок рядків, тож повтор надсилає первісний масив.
+    const submitted = pending ?? matchingSubmittedPayload(original, currentPayload);
+    // Поки результат попереднього збереження невідомий, повторюємо первісний запит.
     const payload = submitted ?? currentPayload;
-    if (!submitted || !request) {
-      request = { key: JSON.stringify(payload), id: (options.createRequestId || (() => crypto.randomUUID()))() };
-    }
-    persist(); busy = true;
+    const keepEditedDraft = pending && (note !== pending.note
+      || Object.values(auditData).filter(value => value !== null).length !== pending.rows.length
+      || pending.rows.some(row => auditData[row.item_id] !== row.qty_actual || baseline[row.item_id] !== row.qty_before));
+    request = submitted && request
+      ? { key: request.key, id: request.id }
+      : { key: JSON.stringify(payload), id: (options.createRequestId || (() => crypto.randomUUID()))() };
+    busy = true;
+    persist();
+    setPendingUi();
     const button = document.querySelector?.('[data-sklad-action="audit-confirm-save"]') as HTMLButtonElement | null;
     if (button) { button.disabled = true; button.setAttribute('aria-busy', 'true'); }
     try {
       const { data, error } = await db.rpc('complete_inventory_audit', { p_rows: payload.rows, p_note: payload.note || null, p_client_request_id: request.id });
       if (error || !data) {
-        const conflict = error?.message?.includes('inventory_changed');
-        toast(conflict ? 'Залишки змінилися. Чернетку збережено. Оновіть дані й повторно перерахуйте змінені товари.' : 'Інвентаризацію не підтверджено. Чернетку збережено — спробуйте ще раз.', 'error');
+        const conflict = error?.message === 'inventory_changed';
+        const invalid = ['invalid_audit', 'invalid_audit_quantity', 'invalid_audit_items'].includes(error?.message ?? '');
+        if (conflict || invalid) {
+          request = { ...request, rejected: true };
+          persist();
+          setPendingUi();
+        }
+        toast(conflict ? 'Залишки змінилися. Чернетку збережено. Оновіть дані й повторно перерахуйте змінені товари.'
+          : invalid ? 'Сервер відхилив підрахунок. Перевірте чернетку та спробуйте ще раз.'
+          : 'Результат збереження ще невідомий. Повторіть збереження акту.', 'error');
         return;
       }
-      closeModal('auditModal'); reset();
-      toast('Інвентаризацію збережено. Усі залишки оновлено.', 'success');
+      closeModal('auditModal');
+      if (keepEditedDraft) {
+        request = null;
+        persist();
+        render();
+      } else reset();
+      toast(keepEditedDraft ? 'Попередній акт підтверджено. Зміни залишилися в чернетці.' : 'Інвентаризацію збережено. Усі залишки оновлено.', 'success');
       try { await loadItems(); } catch { toast('Запис збережено, але список не оновився. Натисніть «Оновити».', 'error'); }
     } catch {
-      toast('Немає підтвердження сервера. Чернетку збережено — повторіть операцію.', 'error');
+      toast('Результат збереження ще невідомий. Повторіть збереження акту.', 'error');
     } finally {
       busy = false;
       if (button) { button.disabled = false; button.setAttribute('aria-busy', 'false'); }

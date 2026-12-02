@@ -367,7 +367,7 @@ window.addEventListener('message',event=>{
         <div class="items-hero-actions">
           <button type="button" class="btn btn-ghost btn-sm" data-sklad-action="audit-fill-zeros" data-tip="Обнулити всі поля"><span class="ms ic-14-2">clear_all</span> Очистити</button>
           <button type="button" class="btn btn-ghost btn-sm" data-sklad-action="audit-fill-current" data-tip="Підставити поточні залишки"><span class="ms ic-14-2">content_paste</span> Підставити поточні</button>
-          <button type="button" class="btn btn-primary" data-sklad-action="audit-confirm-open"><span class="ms ic-16-3">check_circle</span> Завершити</button>
+          <button type="button" class="btn btn-primary" data-sklad-action="audit-confirm-open"><span class="ms ic-16-3">check_circle</span> <span id="auditOpenLabel">Завершити</span></button>
         </div>
       </div>
       <div class="audit-search-row">
@@ -375,6 +375,9 @@ window.addEventListener('message',event=>{
         <div id="auditResultSummary" class="list-summary" aria-live="polite"></div>
         <div class="audit-progress-wrap"><div id="auditStats" class="list-summary"></div><div class="pbar" id="auditProgress" role="progressbar" aria-label="Прогрес інвентаризації" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="pfill" id="auditProgressFill" style="width:0%;background:var(--brand);"></div></div></div>
       </div>
+    </div>
+    <div id="auditPendingNotice" class="info-callout pending-movement" role="status" hidden>
+      Результат збереження акту ще невідомий. Перевірте збереження перед зміною підрахунку.
     </div>
     <div id="auditDraftRecovery" class="info-callout pending-movement" hidden>
       <strong>Збережені чернетки</strong>
@@ -605,12 +608,16 @@ window.addEventListener('message',event=>{
 <!-- AUDIT CONFIRM MODAL -->
 <div class="modal-bg" id="auditModal" data-modal-backdrop="auditModal">
   <div class="modal audit-confirm-modal" role="dialog" aria-modal="true" tabindex="-1">
-    <h3 class="audit-confirm-title"><span class="ms" aria-hidden="true">check_circle</span> Завершити інвентаризацію</h3>
+    <h3 class="audit-confirm-title"><span class="ms" aria-hidden="true">check_circle</span> <span id="auditConfirmTitle">Завершити інвентаризацію</span></h3>
     <div id="auditSummary" class="audit-summary-box"></div>
+    <div id="auditConfirmPending" hidden>
+      <p class="audit-summary-warning" role="status">Повтор надішле той самий підрахунок і підтвердить його результат.</p>
+      <div id="auditOriginalNote" class="workflow-copy" hidden></div>
+    </div>
     <div><label>Примітка до інвентаризації</label><input type="text" class="inp" id="auditNote" placeholder="Напр.: Планова інвентаризація червень 2026"></div>
     <div class="audit-confirm-actions">
-      <button type="button" class="btn btn-ghost" data-modal-close="auditModal">Скасувати</button>
-      <button type="button" class="btn btn-primary" data-sklad-action="audit-confirm-save"><span class="ms" aria-hidden="true">save</span> Зберегти і оновити</button>
+      <button type="button" class="btn btn-ghost" data-modal-close="auditModal"><span id="auditCloseLabel">Скасувати</span></button>
+      <button type="button" class="btn btn-primary" data-sklad-action="audit-confirm-save"><span class="ms" aria-hidden="true">save</span> <span id="auditSaveLabel">Зберегти і оновити</span></button>
     </div>
   </div>
 </div>
