@@ -378,8 +378,9 @@
 .home-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .home-head h1 { margin: 2px 0 0; font-size: var(--app-font-display); font-weight: 700; letter-spacing: -.01em; color: var(--md-sys-color-on-surface, #1c1b1f); }
 .home-date { margin: 0; color: var(--md-sys-color-primary, #1f7a3d); font-size: var(--app-font-sm); font-weight: 500; letter-spacing: .02em; }
-.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-#home-card-elevator { grid-column: 1 / -1; }
+/* Дві незалежні колонки: картка має висоту свого вмісту, а не сусідньої (раніше «Сміття» й «Заявки» стояли напівпорожні). */
+.home-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.home-col { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .home-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 20px; box-sizing: border-box; border: 1px solid var(--md-sys-color-outline, rgba(60, 60, 67, .35)); border-radius: var(--app-radius-container); background: var(--md-sys-color-surface-container-low, #f6f8f5); color: var(--md-sys-color-on-surface, #1c1b1f); }
 .home-card-head { display: flex; align-items: center; gap: 10px; }
 .home-card-head h2 { margin: 0; font-size: var(--app-font-lg); font-weight: 500; }
@@ -387,7 +388,9 @@
 .home-card-icon { display: inline-flex; align-items: center; color: var(--md-sys-color-primary, #08752f); }
 .home-card-icon .material-symbols-rounded { font-size: 24px; }
 .home-card-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.home-card-foot { display: flex; justify-content: flex-start; margin-top: auto; }
+.home-card-foot { display: flex; justify-content: flex-start; }
+/* Текстові кнопки-посилання починаються на одній лінії з текстом картки; відступ лишається лише для шару натискання. */
+.home-card-foot > .home-btn--text, .home-stock-details summary { margin-inline-start: -12px; }
 .home-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .home-row { display: flex; align-items: center; gap: 10px; min-height: 40px; min-width: 0; }
 .home-row-icon { display: inline-flex; color: var(--md-sys-color-on-surface-variant, #44474e); }
@@ -417,7 +420,9 @@
 .home-btn--tonal { background: var(--md-sys-color-secondary-container, #d4e8d1); color: var(--md-sys-color-on-secondary-container, #0f1f11); }
 .home-btn--text { background: transparent; color: var(--md-sys-color-primary, #1f7a3d); padding: 0 12px; }
 .home-btn--outlined { background: transparent; color: var(--md-sys-color-on-surface); border: 1px solid var(--md-sys-color-outline); }
-.home-btn--outlined[aria-pressed="true"] { color: var(--md-sys-color-on-primary-container); background: var(--md-sys-color-primary-container); border-color: transparent; }
+/* Вибраний перемикач — спокійний тональний, як у сегментах звіту, а не зелений акцент: «Відкриті · 0» не має кричати. */
+.home-btn--outlined[aria-pressed="true"] { color: var(--md-sys-color-on-secondary-container); background: var(--md-sys-color-secondary-container); border-color: transparent; }
+.home-btn--icon { position: relative; width: var(--app-control-height); padding: 0; justify-content: center; }
 .home-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 form.home-inline { align-items: end; }
 .home-inline[hidden] { display: none; }
@@ -461,6 +466,13 @@ form.home-inline { align-items: end; }
     .home-wrap { padding: calc(16px + env(safe-area-inset-top)) 12px 16px; gap: 14px; }
     .home-head h1 { font-size: var(--app-font-headline); }
     .home-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    /* На телефоні колонки зникають, картки йдуть у звичному порядку. */
+    .home-col { display: contents; }
+    #home-card-garbage { order: 1; }
+    #home-card-attendance { order: 2; }
+    #home-card-works { order: 3; }
+    #home-card-stock { order: 4; }
+    #home-card-elevator { order: 5; }
     .home-card { padding: 14px; }
 }
 .home-head-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 8px; }
