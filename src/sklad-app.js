@@ -6,7 +6,6 @@ import {
   isNumericUnit,
   normalizeSearchText,
   NUMERIC_UNIT_MESSAGE,
-  validateItemFields,
   valuesMatchSearch,
 } from './sklad-domain.js';
 import {
@@ -16,7 +15,7 @@ import {
 } from './sklad-pricing.js';
 import { escapeHtml, safeExternalUrl } from './app-security.js';
 import { isAuthSessionValid } from './auth-session.js';
-import { numericIdFromInsertResponse, SUPABASE_KEY, SUPABASE_URL } from './supabase-api.js';
+import { SUPABASE_KEY, SUPABASE_URL } from './supabase-api.js';
 import { filterInventoryLogs, filterInventoryReceipts } from './sklad-movements.js';
 import { buildBalanceExportRows, buildInventoryExportRows, buildIssueExportRows, calculateInventoryValueSummary, sortLowStockItems, sortUnpricedItems, summarizeInventoryCategories } from './sklad-reporting.js';
 import { buildPurchaseExportRows, buildPurchaseList, hasMinimums, isLowStock, lowWithoutMinimum, purchaseListTotal, spendByMonth, usageByCategory } from './sklad-purchasing.js';
@@ -132,6 +131,7 @@ const openEditItem=id=>itemCrudController.openEdit(id);
 const confirmEditItem=button=>itemCrudController.saveEdit(button);
 const openDelete=id=>itemCrudController.openDelete(id);
 const confirmDelete=()=>itemCrudController.confirmDelete();
+const doAddNew=button=>itemCrudController.createItem(button);
 
 const itemMenuController=createSkladItemMenuController({document,window,actions:{
   quick:id=>openQuick(id),history:id=>openHistory(id),edit:id=>openEditItem(id),photo:id=>openPhotoModal(id),
@@ -179,7 +179,7 @@ movementsController=createSkladMovementsController({db,document,getItems:()=>all
   populateSelects:populateSels,renderLowStock:renderAddLow,loadRecentIssues,findItem:findItemForAction});
 photoController=createSkladPhotoController({db,document,window,getItem:findItemForAction,loadItems,openModal,closeModal,requestDeletePin:showDeletePinModal,toast});
 itemCrudController=createSkladItemCrudController({db,document,categories:catBadge,getItems:()=>allItems,findItem:findItemForAction,
-  refreshSelect:refreshEnhancedSelect,openModal,closeModal,setButtonLoading:setActionButtonLoading,loadItems,populateSelects:populateSels,
+  refreshSelect:refreshEnhancedSelect,openModal,closeModal,setButtonLoading:setActionButtonLoading,loadItems,loadReceipts,syncSupplierTags,populateSelects:populateSels,
   renderLowStock:renderAddLow,requestDeletePin:showDeletePinModal,runDeleteRpc:runDeleteInventoryRpc,toast});
 
 const auditController=createSkladAuditController({
@@ -407,6 +407,7 @@ function bindSkladStaticControls(){
     'resume-issue':(button)=>movementsController.resumeMovement('issue',button),
     'resume-receipt':(button)=>movementsController.resumeMovement('receipt',button),
     'add-new-submit':(button)=>doAddNew(button),
+    'resume-item-creation':(button)=>itemCrudController.resumeCreation(button),
     'barcode-add-open':openBarcodeAddScanner,
     'audit-fill-zeros':auditFillZeros,
     'audit-fill-current':auditFillCurrent,
@@ -988,56 +989,6 @@ function useExistingItemForRefill(id){
   toast('Товар знайдено — введіть кількість для поповнення','info');
 }
 
-async function doAddNew(btn){
-  const name=document.getElementById('newName').value.trim();
-  const category=document.getElementById('newCat').value;
-  const unit=document.getElementById('newUnit').value.trim()||'шт';
-  const quantity=parseFloat(document.getElementById('newQty').value)||0;
-  const purchasePrice=optionalPrice(document.getElementById('newPrice').value);
-  const supplier=document.getElementById('newItemSupplier').value.trim();
-  const is_internal=document.getElementById('newInternal').checked;
-  const invalid=validateItemFields({name,category,unit},catBadge);
-  if(invalid) return toast(invalid,'error');
-  if(Number.isNaN(purchasePrice)) return toast('Вкажіть коректну ціну закупівлі','error');
-  const done=setActionButtonLoading(btn,'Додаю…');
-  if(!done) return;
-  try{
-  const priceFields=purchasePrice===null?{}:{price_unit:purchasePrice,price_source:'Закупівля',price_confidence:'manual',price_checked_at:new Date().toISOString()};
-  const {data:newItemResponse,error}=await db.from('inventory_items').insert([{name,category,unit,quantity,is_internal,...priceFields}]).select().single();
-  if(error) return toast('Помилка: '+error.message,'error');
-  const newItemId=numericIdFromInsertResponse(newItemResponse);
-  let initialReceiptSaved=quantity<=0;
-  // записуємо початковий прихід якщо кількість > 0
-  if(quantity>0 && newItemId!==null){
-    try{
-      const receiptRow={
-        item_id:newItemId,
-        item_name:name,
-        quantity,
-        purchase_price_unit:purchasePrice,
-        supplier:supplier||null,
-        note:'Початковий залишок при додаванні товару'
-      };
-      const {error:receiptError}=await db.from('inventory_receipts').insert([receiptRow]);
-      if(receiptError) console.warn('receipt insert failed',receiptError);
-      else initialReceiptSaved=true;
-    }catch(e){console.warn('receipt insert failed',e);}
-  }
-  if(quantity>0 && newItemId===null){
-    console.warn('receipt insert skipped: inventory item insert response has no valid id');
-  }
-  if(!initialReceiptSaved) toast('"'+name+'" додано, але початкове надходження не записано','info');
-  else toast('"'+name+'" додано!','success');
-  ['newName','newUnit','newQty','newPrice','newItemSupplier'].forEach(k=>document.getElementById(k).value='');
-  syncSupplierTags('newItemSupplier','');
-  const matchesBox=document.getElementById('newNameMatches');
-  if(matchesBox){matchesBox.style.display='none';matchesBox.innerHTML='';}
-  document.getElementById('newInternal').checked=false;
-  await loadItems();populateSels();renderAddLow();
-  }finally{
-    done();
-  }
-}
 function renderAddLow(){
   const low=allItems.filter(i=>i.quantity<=3).sort((a,b)=>a.quantity-b.quantity).slice(0,10);
   const el=document.getElementById('addLowList');
