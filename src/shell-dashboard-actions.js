@@ -11,8 +11,8 @@ const tonal = "home-btn home-btn--tonal md-state-layer";
 const twoDigits = (value) => String(value).padStart(2, "0");
 const clockTime = (date) => `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
 const dateKey = (date) => `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
-function radio(name, value, label, checked = false) {
-  return `<label class="home-choice md-state-layer"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? " checked" : ""} required><span>${escapeHtml(label)}</span></label>`;
+function radio(name, value, label, checked = false, stock = "") {
+  return `<label class="home-choice md-state-layer"><input type="radio" name="${name}" value="${escapeHtml(value)}"${checked ? " checked" : ""} required><span>${escapeHtml(label)}</span>${stock ? ` <span class="home-choice-stock">${escapeHtml(stock)}</span>` : ""}</label>`;
 }
 function workerOptions(exclude) {
   return Object.entries(roles).filter(([role]) => role !== exclude).map(([role, label]) => radio("role", role, label)).join("");
@@ -343,7 +343,9 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       const selected = choices.querySelector("input:checked")?.value;
       const words = search.value.trim().toLocaleLowerCase("uk").split(/\s+/);
       const matches = items.filter((item) => words.every((word) => (item.name ?? "").toLocaleLowerCase("uk").includes(word)));
-      choices.innerHTML = matches.map((item) => radio("item", String(item.id), `${item.name} · ${item.quantity} ${item.unit ?? ""}`.trimEnd(), String(item.id) === selected)).join("") || '<p class="home-muted">Товарів не знайдено.</p>';
+      choices.innerHTML = matches.map(
+        (item) => radio("item", String(item.id), item.name ?? "", String(item.id) === selected, `${item.quantity} ${item.unit ?? ""}`.trimEnd())
+      ).join("") || '<p class="home-muted">Товарів не знайдено.</p>';
     };
     search.addEventListener("input", filter);
     filter();
@@ -378,6 +380,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       const form = container.querySelector("[data-dashboard-garbage]");
       if (form) {
         form.hidden = false;
+        button.setAttribute("aria-expanded", "true");
         form.querySelector("input")?.focus();
       }
     } else if (button.hasAttribute("data-dashboard-issue")) openIssue();
