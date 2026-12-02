@@ -162,7 +162,13 @@ const {
   skeletonRows,
   skeletonStack,
   loadSupplierTags:loadSupplierTagsCloud,
-  onItems(items){ allItems=items; renderedLists.items=true; renderItems(); updateStats(); },
+  onItems(items){
+    allItems=items;
+    renderedLists.items=true;
+    renderItems();
+    updateStats();
+    if(document.getElementById('page-audit')?.classList.contains('active')) auditController.refreshStock();
+  },
   onLogs(logs){ allLogs=logs; renderedLists.logs=true; renderLog(); },
   onReceipts(receipts){ allReceipts=receipts; renderedLists.receipts=true; renderReceipts(); },
 });
@@ -1543,9 +1549,7 @@ initPullToRefresh();
 setRefreshStatus('syncing','Завантаження…');
 loadItems()
   .then(()=>{
-    // Склад могли відкрити одразу на інвентаризації/статистиці (з меню shell) ще до
-    // завантаження товарів — домальовуємо сторінку вже з даними.
-    if(document.getElementById('page-audit')?.classList.contains('active')) initAudit();
+    // Статистику могли відкрити з меню shell ще до завантаження товарів.
     if(document.getElementById('page-stats')?.classList.contains('active')) renderStats();
   })
   .then(()=>loadLogs())

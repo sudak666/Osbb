@@ -17,13 +17,14 @@ function makeController(inventory, overrides = {}) {
     ['auditSummary', makeElement()], ['auditNote', makeElement()],
   ]);
   const messages = [];
+  const document = { activeElement: null, getElementById: id => elements.get(id) ?? null };
   const controller = createSkladAuditController({
-    db: {}, document: { getElementById: id => elements.get(id) ?? null }, getItems: () => inventory,
+    db: {}, document, getItems: () => inventory,
     itemMatchesSearch: (item, search) => item.name.includes(search), updateResultSummary() {},
     categoryBadges: {}, categoryIcons: {}, defaultCategoryIcon: '<i>box</i>',
     toast: (...args) => messages.push(args), openModal() {}, closeModal() {}, loadItems: async () => {}, ...overrides,
   });
-  return { controller, elements, messages };
+  return { controller, document, elements, messages };
 }
 
 test('audit controller initializes progress and renders escaped inventory rows', () => {
@@ -72,4 +73,43 @@ test('double confirmation shares a single in-flight audit request',async()=>{
   const f=makeController([{id:1,name:'Cable',quantity:10}],{db:{rpc:async()=>{calls++;await gate;return {data:1,error:null}}}});
   f.controller.init();f.controller.input(1,'8');const first=f.controller.confirm();await f.controller.confirm();
   assert.equal(calls,1);finish();await first;
+});
+
+test('stock refresh redraws the audit without changing the recorded baseline or note', async () => {
+  let inventory = [{ id: 1, name: 'Лампа', quantity: 10, unit: 'шт.' }];
+  const calls = [];
+  const f = makeController([], {
+    getItems: () => inventory,
+    db: { rpc: async (_name, args) => {
+      calls.push(args);
+      return { data: null, error: { message: 'inventory_changed' } };
+    } },
+  });
+  f.controller.init();
+  f.controller.input(1, '9');
+  f.elements.get('auditNote').value = 'Перерахунок';
+  let blur;
+  f.document.activeElement = {
+    matches: () => true,
+    addEventListener(type, handler) { assert.equal(type, 'blur'); blur = handler; },
+  };
+  inventory = [{ ...inventory[0], quantity: 7 }];
+  f.controller.refreshStock();
+  assert.match(f.elements.get('auditList').innerHTML, /<b>10 шт\.<\/b>/);
+  f.controller.input(1, '8');
+  await f.controller.confirm();
+  assert.deepEqual(calls[0].p_rows, [{ item_id: 1, qty_before: 10, qty_actual: 8 }]);
+
+  f.document.activeElement = null;
+  blur();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(f.elements.get('auditList').innerHTML, /<b>7 шт\.<\/b>/);
+  assert.match(f.elements.get('auditList').innerHTML, /value="8"/);
+  assert.equal(f.elements.get('auditNote').value, 'Перерахунок');
+  await f.controller.confirm();
+  assert.deepEqual(calls[1], calls[0]);
+
+  f.controller.input(1, '6');
+  await f.controller.confirm();
+  assert.deepEqual(calls[2].p_rows, [{ item_id: 1, qty_before: 7, qty_actual: 6 }]);
 });

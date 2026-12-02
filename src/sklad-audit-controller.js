@@ -18,6 +18,8 @@ function createSkladAuditController(options) {
   } = options;
   let auditData = {};
   let initialized = false;
+  let displayedItems = [];
+  let waitingForBlur = null;
   let busy = false;
   let startedAt = (/* @__PURE__ */ new Date()).toISOString();
   let baseline = {};
@@ -41,8 +43,7 @@ function createSkladAuditController(options) {
     persist();
     render();
   }
-  function updateStats() {
-    const current = items();
+  function updateStats(current) {
     const { counted, surplus, shortage, progress } = calculateAuditSummary(current, auditData);
     const stats = document.getElementById("auditStats");
     if (stats) stats.textContent = `Перераховано: ${counted}/${current.length} · Надлишок: ${surplus} · Нестача: ${shortage}`;
@@ -53,10 +54,11 @@ function createSkladAuditController(options) {
   }
   function render() {
     const current = items();
+    displayedItems = current;
     const search = document.getElementById("auditSearch")?.value || "";
     const visible = search ? current.filter((item) => itemMatchesSearch(item, search)) : current;
     updateResultSummary("auditResultSummary", visible.length, current.length, search);
-    updateStats();
+    updateStats(current);
     const list = document.getElementById("auditList");
     if (!list) return;
     if (!visible.length) {
@@ -113,11 +115,27 @@ function createSkladAuditController(options) {
     if (date) date.textContent = "Розпочато: " + new Date(startedAt).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
     render();
   }
+  function refreshStock() {
+    const active = document.activeElement;
+    if (active?.matches("#auditList [data-audit-input]")) {
+      if (waitingForBlur !== active) {
+        waitingForBlur = active;
+        active.addEventListener("blur", () => {
+          if (waitingForBlur !== active) return;
+          waitingForBlur = null;
+          setTimeout(refreshStock, 0);
+        }, { once: true });
+      }
+      return;
+    }
+    waitingForBlur = null;
+    init();
+  }
   function input(itemId, value) {
     if (busy) return;
     auditData[itemId] = parseAuditQuantity(value);
-    const item = items().find((candidate) => String(candidate.id) === String(itemId));
-    if (!item) return updateStats();
+    const item = displayedItems.find((candidate) => String(candidate.id) === String(itemId));
+    if (!item) return updateStats(displayedItems);
     baseline[itemId] = item.quantity;
     if (auditData[itemId] === null) delete baseline[itemId];
     persist();
@@ -139,7 +157,7 @@ function createSkladAuditController(options) {
         meta.appendChild(indicator);
       }
     }
-    updateStats();
+    updateStats(displayedItems);
   }
   function clear(itemId) {
     if (busy) return;
@@ -211,7 +229,7 @@ function createSkladAuditController(options) {
       }
     }
   }
-  return { clear, confirm, fillCurrent, fillZeros, init, input, openConfirm, render };
+  return { clear, confirm, fillCurrent, fillZeros, init, input, openConfirm, refreshStock, render };
 }
 export {
   createSkladAuditController
