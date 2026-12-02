@@ -27,6 +27,8 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     categoryIcons, defaultCategoryIcon, toast, openModal, closeModal, loadItems } = options;
   let auditData: AuditData = {};
   let initialized = false;
+  let displayedItems: AuditItem[] = [];
+  let waitingForBlur: Element | null = null;
   let busy = false;
   let startedAt = new Date().toISOString();
   let baseline: Record<string, number> = {};
@@ -44,8 +46,7 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     persist(); render();
   }
 
-  function updateStats() {
-    const current = items();
+  function updateStats(current: AuditItem[]) {
     const { counted, surplus, shortage, progress } = calculateAuditSummary(current, auditData);
     const stats = document.getElementById('auditStats');
     if (stats) stats.textContent = `Перераховано: ${counted}/${current.length} · Надлишок: ${surplus} · Нестача: ${shortage}`;
@@ -57,10 +58,11 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
 
   function render() {
     const current = items();
+    displayedItems = current;
     const search = (document.getElementById('auditSearch') as HTMLInputElement | null)?.value || '';
     const visible = search ? current.filter(item => itemMatchesSearch(item, search)) : current;
     updateResultSummary('auditResultSummary', visible.length, current.length, search);
-    updateStats();
+    updateStats(current);
     const list = document.getElementById('auditList');
     if (!list) return;
     if (!visible.length) {
@@ -120,11 +122,29 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     render();
   }
 
+  function refreshStock() {
+    const active = document.activeElement;
+    if (active?.matches('#auditList [data-audit-input]')) {
+      if (waitingForBlur !== active) {
+        waitingForBlur = active;
+        active.addEventListener('blur', () => {
+          if (waitingForBlur !== active) return;
+          waitingForBlur = null;
+          setTimeout(refreshStock, 0);
+        }, { once: true });
+      }
+      return;
+    }
+    waitingForBlur = null;
+    init();
+  }
+
   function input(itemId: number | string, value: string) {
     if (busy) return;
     auditData[itemId] = parseAuditQuantity(value);
-    const item = items().find(candidate => String(candidate.id) === String(itemId));
-    if (!item) return updateStats();
+    // Поки поле у фокусі, підрахунок спирається на залишок, показаний у рядку.
+    const item = displayedItems.find(candidate => String(candidate.id) === String(itemId));
+    if (!item) return updateStats(displayedItems);
     baseline[itemId] = item.quantity;
     if (auditData[itemId] === null) delete baseline[itemId];
     persist();
@@ -146,7 +166,7 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
         meta.appendChild(indicator);
       }
     }
-    updateStats();
+    updateStats(displayedItems);
   }
   function clear(itemId: number | string) { if (busy) return; auditData[itemId] = null; delete baseline[itemId]; persist(); render(); }
   function fillCurrent() { if (busy) return; auditData = createAuditData(items(), true); baseline = Object.fromEntries(items().map(item => [item.id, item.quantity])); persist(); render(); toast('Підставлено поточні залишки', 'success'); }
@@ -194,5 +214,5 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     }
   }
 
-  return { clear, confirm, fillCurrent, fillZeros, init, input, openConfirm, render };
+  return { clear, confirm, fillCurrent, fillZeros, init, input, openConfirm, refreshStock, render };
 }
