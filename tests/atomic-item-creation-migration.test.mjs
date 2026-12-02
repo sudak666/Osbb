@@ -51,13 +51,14 @@ test('item creation atomically records opening stock and preserves retry identit
 
     await assert.rejects(create('Відхилений запис', 2, failed), /check constraint/);
     assert.deepEqual((await db.query("select id from inventory_items where name = 'Відхилений запис'")).rows, []);
-    assert.deepEqual((await db.query('select request_id from stock_private.item_creation_requests where request_id = $1', [failed])).rows, []);
+    await assert.rejects(db.query('select request_id from stock_private.item_creation_requests'), /permission denied/);
     await assert.rejects(create('Недійсна кількість', -1, failed), /invalid_item_creation/);
     const zeroId = await create('Запас без кількості', 0, empty, null, null);
     assert.equal(await create('Запас без кількості', 0, empty, null, null), zeroId);
     assert.deepEqual((await db.query('select id from inventory_receipts where item_id = $1', [zeroId])).rows, []);
 
     await db.exec('reset role');
+    assert.deepEqual((await db.query('select request_id from stock_private.item_creation_requests where request_id = $1', [failed])).rows, []);
     await db.query('delete from inventory_items where id = $1', [id]);
     await db.exec('set role anon');
     assert.equal(await create('Лампа', 5, request), id);
