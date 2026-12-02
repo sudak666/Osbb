@@ -404,6 +404,8 @@ function bindSkladStaticControls(){
     'refresh':refreshAll,
     'reset-item-filters':()=>resetItemFilters(),
     'refill-submit':(button)=>doRefill(button),
+    'resume-issue':(button)=>movementsController.resumeMovement('issue',button),
+    'resume-receipt':(button)=>movementsController.resumeMovement('receipt',button),
     'add-new-submit':(button)=>doAddNew(button),
     'barcode-add-open':openBarcodeAddScanner,
     'audit-fill-zeros':auditFillZeros,

@@ -225,6 +225,7 @@ button[disabled]{opacity:.62;cursor:not-allowed;}
 .form-stack{display:flex;flex-direction:column;gap:16px;}
 .field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .info-callout{background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container);border:1px solid var(--md-sys-color-outline-variant);border-radius:var(--md-sys-shape-corner-large,16px);padding:14px;}
+.pending-movement:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:0 0 12px;overflow-wrap:anywhere;}
 .info-row{display:flex;justify-content:space-between;gap:12px;font-size:var(--app-font-sm);color:var(--sklad-label3);}
 .info-row strong{color:var(--accent);font-weight:700;}
 .preset-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;}

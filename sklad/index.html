@@ -160,6 +160,15 @@ window.addEventListener('message',event=>{
     </div>
   </div>
 
+  <div id="pending-movement-issue" class="info-callout pending-movement" hidden>
+    <div role="status"><strong>Незавершена видача</strong><div data-pending-movement-summary></div></div>
+    <button type="button" class="btn btn-ghost btn-sm md-state-layer" data-sklad-action="resume-issue">Повторити видачу</button>
+  </div>
+  <div id="pending-movement-receipt" class="info-callout pending-movement" hidden>
+    <div role="status"><strong>Незавершене надходження</strong><div data-pending-movement-summary></div></div>
+    <button type="button" class="btn btn-ghost btn-sm md-state-layer" data-sklad-action="resume-receipt">Повторити надходження</button>
+  </div>
+
   <!-- ITEMS -->
   <div id="page-items" class="page active">
     <section class="inventory-overview" aria-label="Огляд запасів">
