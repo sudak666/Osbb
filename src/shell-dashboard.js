@@ -219,16 +219,20 @@ function renderDashboard(data, now, refreshStatus = { lastSuccessful: null }, ac
                     <summary class="home-btn home-btn--outlined md-state-layer">${icon("summarize")}<span>Excel</span>${icon("expand_more")}</summary>
                     <div class="home-export-options">${reportMonths}</div>
                 </details>
-                ${actionButton("Оновити", `data-dashboard-refresh aria-label="Оновити дані"${refreshStatus.loading ? ' aria-disabled="true"' : ""}`, "outlined", "refresh")}
+                <button type="button" class="home-btn home-btn--outlined home-btn--icon md-state-layer" data-dashboard-refresh aria-label="Оновити дані" data-tip="Оновити дані"${refreshStatus.loading ? ' aria-disabled="true"' : ""}>${icon("refresh")}</button>
             </div>
         </header>
         <p class="home-report-status" role="status" aria-live="polite"></p>
         <div class="home-grid">
-            ${renderGarbage(data.garbage, monthName, Boolean(actions))}
-            ${renderAttendance(data.attendance, Boolean(actions))}
-            ${renderWorks(data.works, monthName, actions)}
-            ${renderStock(data.stock, Boolean(actions))}
-            ${renderElevator(data.elevator, now)}
+            <div class="home-col">
+                ${renderGarbage(data.garbage, monthName, Boolean(actions))}
+                ${renderWorks(data.works, monthName, actions)}
+                ${renderElevator(data.elevator, now)}
+            </div>
+            <div class="home-col">
+                ${renderAttendance(data.attendance, Boolean(actions))}
+                ${renderStock(data.stock, Boolean(actions))}
+            </div>
         </div>
     </div>`;
 }
