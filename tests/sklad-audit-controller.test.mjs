@@ -113,3 +113,86 @@ test('stock refresh redraws the audit without changing the recorded baseline or 
   await f.controller.confirm();
   assert.deepEqual(calls[2].p_rows, [{ item_id: 1, qty_before: 7, qty_actual: 6 }]);
 });
+
+function draftStorage(entries = []) {
+  const records = new Map(entries);
+  return {
+    get length() { return records.size; },
+    key(index) { return [...records.keys()][index] ?? null; },
+    getItem(key) { return records.get(key) ?? null; },
+    setItem(key, value) { records.set(key, value); },
+    removeItem(key) { records.delete(key); },
+    entries() { return [...records.entries()]; },
+  };
+}
+
+test('audit tabs keep independent drafts and a closed tab can be recovered', () => {
+  const inventory = [{ id: 1, name: 'Лампа', quantity: 10 }, { id: 2, name: 'Фільтр', quantity: 5 }];
+  const backups = draftStorage();
+  const storageA = draftStorage();
+  const storageB = draftStorage();
+  const open = storage => makeController(inventory, { storage, backupStorage: backups });
+  const active = storage => JSON.parse(storage.getItem('sklad_audit_active_v2'));
+  const a = open(storageA);
+  const b = open(storageB);
+  a.controller.init();
+  b.controller.init();
+  a.elements.get('auditNote').value = 'Чернетка А';
+  a.controller.input(1, '9');
+  b.elements.get('auditNote').value = 'Чернетка Б';
+  b.controller.input(2, '4');
+  const keyA = active(storageA).key;
+  const keyB = active(storageB).key;
+  assert.notEqual(keyA, keyB);
+  assert.equal(active(storageA).draft.data[1], 9);
+  assert.equal(active(storageB).draft.data[2], 4);
+
+  const duplicateStorage = draftStorage(storageA.entries());
+  const duplicate = open(duplicateStorage);
+  duplicate.controller.init();
+  assert.notEqual(active(duplicateStorage).key, keyA);
+  duplicate.controller.fillZeros();
+  assert.ok(backups.getItem(keyA));
+
+  a.controller.closeDraft();
+  const reloaded = open(storageA);
+  reloaded.controller.init();
+  assert.equal(active(storageA).key, keyA);
+  assert.match(reloaded.elements.get('auditList').innerHTML, /id="audit_1"[^>]+value="9"/);
+  b.controller.fillZeros();
+  assert.equal(backups.getItem(keyB), null);
+  assert.equal(reloaded.elements.get('auditNote').value, 'Чернетка А');
+
+  reloaded.controller.closeDraft();
+  const reopenedStorage = draftStorage();
+  const reopened = open(reopenedStorage);
+  reopened.controller.init();
+  assert.match(reopened.elements.get('auditList').innerHTML, /id="audit_1"[^>]+value=""/);
+  reopened.controller.restoreDraft(keyA);
+  assert.match(reopened.elements.get('auditList').innerHTML, /id="audit_1"[^>]+value="9"/);
+  assert.equal(reopened.elements.get('auditNote').value, 'Чернетка А');
+  assert.equal(backups.getItem(keyA), null);
+  assert.ok(backups.getItem(active(reopenedStorage).key));
+});
+
+test('the legacy draft restores its original request id and baseline', async () => {
+  const rows = [{ item_id: 1, qty_before: 10, qty_actual: 8 }];
+  const note = 'Підрахунок зі старої версії';
+  const id = '10000000-0000-4000-8000-000000000003';
+  const draft = { data: { 1: 8 }, baseline: { 1: 10 }, startedAt: '2026-12-02T07:00:00Z',
+    request: { key: JSON.stringify({ rows, note }), id }, note };
+  const backups = draftStorage([['sklad_audit_draft_v1', JSON.stringify(draft)]]);
+  const calls = [];
+  const f = makeController([{ id: 1, name: 'Лампа', quantity: 10 }], {
+    storage: draftStorage(), backupStorage: backups,
+    db: { rpc: async (_name, args) => { calls.push(args); return { data: 1, error: null }; } },
+  });
+  f.controller.init();
+  f.controller.restoreDraft('sklad_audit_draft_v1');
+  assert.match(f.elements.get('auditList').innerHTML, /value="8"/);
+  assert.equal(f.elements.get('auditNote').value, note);
+  assert.equal(backups.getItem('sklad_audit_draft_v1'), null);
+  await f.controller.confirm();
+  assert.deepEqual(calls, [{ p_rows: rows, p_note: note, p_client_request_id: id }]);
+  assert.equal(backups.length, 0);
+});

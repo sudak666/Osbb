@@ -1,9 +1,46 @@
-import { escapeHtml } from './app-security.ts';
+import { escapeHtml, isUuid } from './app-security.ts';
 import { calculateAuditSummary, createAuditData, parseAuditQuantity } from './sklad-audit.ts';
 import type { AuditData } from './sklad-audit.ts';
 import type { SupabaseLike, ToastFn } from './controller-types.ts';
 
 interface AuditItem { id: number | string; quantity: number; name?: string | null; category?: string | null; unit?: string | null }
+
+interface AuditDraft {
+  data: AuditData;
+  baseline: Record<string, number>;
+  startedAt: string;
+  request: { key: string; id: string } | null;
+  note: string;
+}
+
+const activeDraftKey = 'sklad_audit_active_v2';
+const backupPrefix = 'sklad_audit_draft_v2:';
+const legacyDraftKey = 'sklad_audit_draft_v1';
+
+function hasDraft(draft: AuditDraft): boolean {
+  return Boolean(draft.request || draft.note.trim() || Object.values(draft.data).some(value => value !== null));
+}
+
+function parseDraft(value: unknown): AuditDraft | null {
+  if (!value || typeof value !== 'object') return null;
+  const source = value as Partial<AuditDraft>;
+  if (!source.data || !source.baseline || typeof source.startedAt !== 'string' || !Number.isFinite(Date.parse(source.startedAt))) return null;
+  const data: AuditData = {};
+  const baseline: Record<string, number> = {};
+  for (const [id, value] of Object.entries(source.data)) {
+    if (!/^\d+$/.test(id) || !Number.isFinite(source.baseline[id])) continue;
+    const quantity = parseAuditQuantity(value);
+    if (quantity === null) continue;
+    data[id] = quantity;
+    baseline[id] = source.baseline[id];
+  }
+  const request = source.request && typeof source.request.key === 'string' && typeof source.request.id === 'string' ? source.request : null;
+  return { data, baseline, startedAt: source.startedAt, request, note: typeof source.note === 'string' ? source.note : '' };
+}
+
+function isBackupKey(key: string): boolean {
+  return key === legacyDraftKey || (key.startsWith(backupPrefix) && isUuid(key.slice(backupPrefix.length)));
+}
 
 export interface SkladAuditControllerOptions {
   db: SupabaseLike;
@@ -18,7 +55,8 @@ export interface SkladAuditControllerOptions {
   openModal(id: string): void;
   closeModal(id: string): void;
   loadItems(): Promise<unknown>;
-  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  storage?: Pick<Storage, 'getItem' | 'setItem'>;
+  backupStorage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'length' | 'key'>;
   createRequestId?: () => string;
 }
 
@@ -33,11 +71,91 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
   let startedAt = new Date().toISOString();
   let baseline: Record<string, number> = {};
   let request: { key: string; id: string } | null = null;
-  const draftKey = 'sklad_audit_draft_v1';
+  const { storage, backupStorage } = options;
+  let backupKey: string | null = null;
   const items = () => getItems();
-  function persist() {
-    try { options.storage?.setItem(draftKey, JSON.stringify({ data:auditData, baseline, startedAt, request, note:(document.getElementById('auditNote') as HTMLTextAreaElement | null)?.value || '' })); }
-    catch { toast('Не вдалося зберегти чернетку на пристрої. Не закривайте вкладку.', 'error'); }
+  const noteField = () => document.getElementById('auditNote') as HTMLInputElement | null;
+
+  function snapshot(): AuditDraft {
+    return { data: auditData, baseline, startedAt, request, note: noteField()?.value || '' };
+  }
+
+  function readBackup(key: string) {
+    if (!isBackupKey(key)) return null;
+    try {
+      const raw = backupStorage?.getItem(key);
+      if (!raw) return null;
+      const saved = JSON.parse(raw);
+      const draft = parseDraft(key === legacyDraftKey ? saved : saved?.draft);
+      return draft && hasDraft(draft) ? { key, raw, draft, closed: key === legacyDraftKey || saved.closed === true } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function applyDraft(draft: AuditDraft) {
+    auditData = { ...createAuditData(items()), ...draft.data };
+    baseline = draft.baseline;
+    startedAt = draft.startedAt;
+    request = draft.request;
+    const note = noteField();
+    if (note) note.value = draft.note;
+  }
+
+  function renderBackups() {
+    const panel = document.getElementById('auditDraftRecovery');
+    const list = document.getElementById('auditDraftRecoveryList');
+    if (!panel || !list) return;
+    let entries: NonNullable<ReturnType<typeof readBackup>>[] = [];
+    if (!hasDraft(snapshot()) && backupStorage) {
+      try {
+        const keys = Array.from({ length: backupStorage.length }, (_, index) => backupStorage.key(index));
+        entries = keys.filter((key): key is string => Boolean(key) && key !== backupKey)
+          .map(readBackup).filter(entry => entry !== null)
+          .sort((a, b) => b.draft.startedAt.localeCompare(a.draft.startedAt));
+      } catch { /* The active draft remains available in the current tab. */ }
+    }
+    panel.hidden = !entries.length;
+    list.innerHTML = entries.map(({ key, draft }) => {
+      const when = new Date(draft.startedAt).toLocaleString('uk-UA', { dateStyle: 'short', timeStyle: 'short' });
+      const count = Object.keys(draft.data).length;
+      const title = [when, `${count} поз.`, draft.note.trim().slice(0, 100)].filter(Boolean).join(' · ');
+      return `<button type="button" class="btn btn-outlined btn-sm md-state-layer" data-audit-restore="${escapeHtml(key)}">Відновити · ${escapeHtml(title)}</button>`;
+    }).join('');
+  }
+
+  function persist(closed = false): boolean {
+    try {
+      const draft = snapshot();
+      const previousKey = backupKey;
+      backupKey = hasDraft(draft) && backupStorage ? backupKey ?? backupPrefix + crypto.randomUUID() : null;
+      storage?.setItem(activeDraftKey, JSON.stringify({ key: backupKey, draft }));
+      if (backupKey) backupStorage?.setItem(backupKey, JSON.stringify({ draft, closed }));
+      else if (previousKey) backupStorage?.removeItem(previousKey);
+    } catch {
+      if (!closed) toast('Не вдалося зберегти чернетку на пристрої. Не закривайте вкладку.', 'error');
+      return false;
+    }
+    if (!closed) renderBackups();
+    return true;
+  }
+
+  function restoreDraft(key: string) {
+    if (busy || hasDraft(snapshot())) return;
+    const saved = readBackup(key);
+    if (!saved) { renderBackups(); return; }
+    applyDraft(saved.draft);
+    if (persist() && saved.closed) {
+      try {
+        if (backupStorage?.getItem(key) === saved.raw) backupStorage.removeItem(key);
+      } catch { /* The restored draft is already saved. */ }
+    }
+    init();
+    document.getElementById('auditSearch')?.focus();
+  }
+
+  function closeDraft() {
+    if (initialized && hasDraft(snapshot())) persist(true);
   }
   function reset() {
     auditData = createAuditData(items()); baseline = {}; request = null; startedAt = new Date().toISOString();
@@ -99,27 +217,24 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     if (!initialized) {
       auditData = createAuditData(items());
       try {
-        const saved = JSON.parse(options.storage?.getItem(draftKey) || 'null');
-        if (saved && saved.data && saved.baseline) {
-          for (const [id, value] of Object.entries(saved.data)) {
-            const parsed = parseAuditQuantity(value);
-            if (parsed !== null && Number.isFinite(saved.baseline[id])) {
-              auditData[id] = parsed; baseline[id] = saved.baseline[id];
-            }
-          }
-          if (typeof saved.startedAt === 'string' && Number.isFinite(Date.parse(saved.startedAt))) startedAt = saved.startedAt;
-          if (saved.request && typeof saved.request.key === 'string' && typeof saved.request.id === 'string') request = saved.request;
-          const note = document.getElementById('auditNote') as HTMLTextAreaElement | null;
-          if (note) note.value = typeof saved.note === 'string' ? saved.note : '';
+        const saved = JSON.parse(storage?.getItem(activeDraftKey) || 'null');
+        const draft = parseDraft(saved?.draft);
+        if (draft) {
+          applyDraft(draft);
+          const previous = typeof saved.key === 'string' && saved.key !== legacyDraftKey ? readBackup(saved.key) : null;
+          // A duplicate tab may inherit the active draft, but claims its own backup.
+          if (previous?.closed && JSON.stringify(previous.draft) === JSON.stringify(draft)) backupKey = previous.key;
+          if (hasDraft(draft)) persist();
         }
       } catch { /* Invalid drafts never replace inventory data. */ }
       initialized = true;
-      document.getElementById('auditNote')?.addEventListener?.('input', persist);
+      noteField()?.addEventListener?.('input', () => persist());
     }
     for (const item of items()) if (!(item.id in auditData)) auditData[item.id] = null;
     const date = document.getElementById('auditDate');
     if (date) date.textContent = 'Розпочато: ' + new Date(startedAt).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     render();
+    renderBackups();
   }
 
   function refreshStock() {
@@ -214,5 +329,5 @@ export function createSkladAuditController(options: SkladAuditControllerOptions)
     }
   }
 
-  return { clear, confirm, fillCurrent, fillZeros, init, input, openConfirm, refreshStock, render };
+  return { clear, closeDraft, confirm, fillCurrent, fillZeros, init, input, openConfirm, refreshStock, render, renderBackups, restoreDraft };
 }
