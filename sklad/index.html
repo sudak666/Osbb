@@ -40,78 +40,7 @@ function setIcon(el,name){
 }
 </script>
 
-<!-- AUTH SCREEN -->
-<div id="authScreen">
-  <div class="auth-box">
-    <div class="auth-logo"><span class="ms ic-48">storefront</span></div>
-    <h1>Склад ОСББ</h1>
-    <p>Микитська Слобода</p>
-    <div class="auth-dots">
-      <div class="auth-dot" id="d0"></div>
-      <div class="auth-dot" id="d1"></div>
-      <div class="auth-dot" id="d2"></div>
-      <div class="auth-dot" id="d3"></div>
-    </div>
-    <div class="auth-err" id="authErr" role="alert" aria-live="assertive"></div>
-    <div class="pin-keys">
-      <button type="button" class="pin-key" data-auth-pin-key="1">1</button>
-      <button type="button" class="pin-key" data-auth-pin-key="2">2</button>
-      <button type="button" class="pin-key" data-auth-pin-key="3">3</button>
-      <button type="button" class="pin-key" data-auth-pin-key="4">4</button>
-      <button type="button" class="pin-key" data-auth-pin-key="5">5</button>
-      <button type="button" class="pin-key" data-auth-pin-key="6">6</button>
-      <button type="button" class="pin-key" data-auth-pin-key="7">7</button>
-      <button type="button" class="pin-key" data-auth-pin-key="8">8</button>
-      <button type="button" class="pin-key" data-auth-pin-key="9">9</button>
-      <button type="button" class="pin-key" data-auth-pin-key="C" aria-label="Очистити PIN"><span class="ms" aria-hidden="true">close</span></button>
-      <button type="button" class="pin-key" data-auth-pin-key="0">0</button>
-      <button type="button" class="pin-key" data-auth-pin-key="DEL" aria-label="Видалити цифру PIN"><span class="ms" aria-hidden="true">backspace</span></button>
-    </div>
-  </div>
-</div>
 
-<script>
-
-    // Повідомляємо shell-оболонку про активність усередині iframe, щоб idle-lock
-    // не блокував застосунок, поки користувач реально працює в модулі.
-    function notifyShellActivity() {
-        if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'osbb:user-activity' }, window.location.origin);
-        }
-    }
-    ['pointerdown','keydown','touchstart'].forEach(evt => document.addEventListener(evt, notifyShellActivity, { passive: true }));
-// Ховаємо екран авторизації якнайшвидше (одразу після його розмітки), щоб при
-// вбудовуванні в shell (PIN уже підтверджено на його рівні) цей екран не встигав
-// промайнути, поки браузер парсить решту сторінки.
-const EARLY_AUTH_TTL_MS = 12 * 60 * 60 * 1000;
-function isEmbeddedShellFrame(){
-  if(window.self===window.top) return false;
-  try{
-    return window.parent.location.origin===window.location.origin
-      && Boolean(window.parent.document.getElementById('shell-main'));
-  }catch{
-    return false;
-  }
-}
-const EMBEDDED_SHELL_AUTH = isEmbeddedShellFrame();
-const hideEmbeddedAuthScreen=()=>{
-  const screen=document.getElementById('authScreen');
-  if(screen) screen.style.display='none';
-};
-const earlyAuthAt = Number(sessionStorage.getItem('auth_at') || 0);
-const earlyAuthFresh = earlyAuthAt && Date.now() - earlyAuthAt < EARLY_AUTH_TTL_MS;
-if (EMBEDDED_SHELL_AUTH || (sessionStorage.getItem('auth') === 'ok' && earlyAuthFresh)) {
-  const earlyAuthScreen = document.getElementById('authScreen');
-  if (earlyAuthScreen) earlyAuthScreen.style.display = 'none';
-} else if (sessionStorage.getItem('auth') === 'ok') {
-  sessionStorage.removeItem('auth');
-  sessionStorage.removeItem('auth_at');
-}
-window.addEventListener('message',event=>{
-  if(event.origin===window.location.origin && event.data?.type==='osbb:shell-unlocked') hideEmbeddedAuthScreen();
-});
-</script>
-<script type="module" src="../src/sklad-auth.js"></script>
 
 <div class="sidebar">
   <div class="sb-logo">
@@ -576,31 +505,14 @@ window.addEventListener('message',event=>{
   </div>
 </div>
 
-<!-- PIN CONFIRM MODAL (для будь-якого видалення) -->
-<div class="modal-bg" id="delPinModal" data-delete-pin-cancel>
-  <div class="modal delete-pin-modal" role="dialog" aria-modal="true" tabindex="-1">
-    <h3 id="delPinTitle" class="delete-pin-title">PIN для видалення</h3>
-    <p class="delete-pin-subtitle">Підтвердіть дію PIN-кодом</p>
-    <div class="auth-dots">
-      <div class="auth-dot" id="dp0"></div>
-      <div class="auth-dot" id="dp1"></div>
-      <div class="auth-dot" id="dp2"></div>
-      <div class="auth-dot" id="dp3"></div>
-    </div>
-    <div id="delPinErr" role="alert" aria-live="assertive" class="delete-pin-error"></div>
-    <div class="pin-keys">
-      <button type="button" class="pin-key" data-delete-pin-key="1">1</button>
-      <button type="button" class="pin-key" data-delete-pin-key="2">2</button>
-      <button type="button" class="pin-key" data-delete-pin-key="3">3</button>
-      <button type="button" class="pin-key" data-delete-pin-key="4">4</button>
-      <button type="button" class="pin-key" data-delete-pin-key="5">5</button>
-      <button type="button" class="pin-key" data-delete-pin-key="6">6</button>
-      <button type="button" class="pin-key" data-delete-pin-key="7">7</button>
-      <button type="button" class="pin-key" data-delete-pin-key="8">8</button>
-      <button type="button" class="pin-key" data-delete-pin-key="9">9</button>
-      <button type="button" class="pin-key" data-delete-pin-key="C" aria-label="Очистити PIN"><span class="ms" aria-hidden="true">close</span></button>
-      <button type="button" class="pin-key" data-delete-pin-key="0">0</button>
-      <button type="button" class="pin-key" data-delete-pin-key="DEL" aria-label="Видалити цифру PIN"><span class="ms" aria-hidden="true">backspace</span></button>
+<!-- Підтвердження видалення фото товару (src/sklad-delete-confirm-controller.ts). PIN прибрано в грудні 2026. -->
+<div class="modal-bg" id="delConfirmModal" data-delete-confirm-backdrop>
+  <div class="modal confirm-modal" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="delConfirmTitle">
+    <h3 class="confirm-title is-danger"><span class="ms" aria-hidden="true">delete</span> <span id="delConfirmTitle">Видалити?</span></h3>
+    <p id="delConfirmCopy" class="confirm-copy" hidden></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn btn-ghost" data-delete-confirm-cancel>Скасувати</button>
+      <button type="button" class="btn btn-danger" data-delete-confirm-ok><span class="ms" aria-hidden="true">delete</span> Видалити</button>
     </div>
   </div>
 </div>

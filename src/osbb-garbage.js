@@ -1,4 +1,10 @@
 // Згенеровано з src/osbb-garbage.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
+const GARBAGE_WORKERS = {
+  serhiy: "Сергій Ш.",
+  maksym: "Максим А.",
+  oleksandr: "Напарник"
+};
+const isGarbageWorker = (value) => typeof value === "string" && Object.hasOwn(GARBAGE_WORKERS, value);
 function garbageCount(value) {
   const count = Number(value);
   return Number.isFinite(count) && count > 0 ? Math.trunc(count) : void 0;
@@ -91,11 +97,13 @@ function garbageMonthBinsTotal(value) {
   return Object.values(data || {}).reduce((total, row) => total + garbageBins(row.types), 0);
 }
 export {
+  GARBAGE_WORKERS,
   garbageBins,
   garbageMonthBinsTotal,
   garbageMonthKey,
   garbageMonthKeyCandidates,
   garbageYearRowsFromResponse,
+  isGarbageWorker,
   migrateGarbageData,
   normalizeGarbageMonth
 };

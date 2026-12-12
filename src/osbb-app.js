@@ -1,11 +1,8 @@
     import { escapeAttr, escapeHtml, isUuid, safeExternalUrl } from './app-security.js';
-    import { isAuthSessionValid, setAuthSession } from './auth-session.js';
-    import { createAutoLockController } from './osbb-auto-lock.js';
-    import { createOsbbLockController } from './osbb-lock-controller.js';
     import { createOsbbLightboxController } from './osbb-lightbox-controller.js';
     import { createOsbbPhotoController } from './osbb-photo-controller.js';
-    import { createOsbbPinModalController } from './osbb-pin-modal-controller.js';
-    import { createOsbbStaffAuthController } from './osbb-staff-auth-controller.js';
+    import { createOsbbConfirmModalController } from './osbb-confirm-modal-controller.js';
+    import { PIN_FREE_ATTEMPT } from './pin-free.js';
     import { createOsbbShiftSettingsController } from './osbb-shift-settings-controller.js';
     import { createOsbbShiftCalendarController } from './osbb-shift-calendar-controller.js';
     import { createOsbbAttendanceController } from './osbb-attendance-controller.js';
@@ -19,9 +16,8 @@
     import { readOsbbOfflineValue, removeOsbbOfflineValue, writeOsbbOfflineValue } from './osbb-offline.js';
     import { createSupabaseRestClient, requestPhotoCleanup, SUPABASE_KEY, SUPABASE_URL } from './supabase-api.js';
     import { sortElevatorEntries } from './osbb-elevator.js';
+    import { GARBAGE_WORKERS } from './osbb-garbage.js';
     import {
-        STAFF_ROLE_ICONS,
-        STAFF_ROLE_LABELS,
         clearStoredStaffSession,
         isDispatcherSession as isDispatcherStaffSession,
         isTabAllowedForSession as isStaffTabAllowed,
@@ -85,46 +81,18 @@
         if (labelEl) labelEl.textContent = label;
     }
 
-    // Повідомляємо shell-оболонку про активність усередині iframe, щоб idle-lock
-    // не блокував застосунок, поки користувач реально працює в модулі.
-    function notifyShellActivity() {
-        if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'osbb:user-activity' }, window.location.origin);
-        }
-    }
-    ['pointerdown','keydown','touchstart'].forEach(evt => document.addEventListener(evt, notifyShellActivity, { passive: true }));
     const IS_PREVIEW = !IS_EMBEDDED_SHELL && (location.hostname.includes('claudeusercontent') || location.hostname.includes('claude.site') || window.self !== window.top);
 
-    // ==========================================
-    // ЕКРАН БЛОКУВАННЯ ВХОДУ
-    // PIN перевіряється на сервері (Supabase RPC verify_lock_pin),
-    // сам код нікому не відомий на клієнті.
-    // Якщо PIN вже введено на рівні shell-оболонки (спільний sessionStorage
-    // в межах одного origin), повторно не питаємо.
-    // ==========================================
     const db = createSupabaseRestClient();
 
-    const lockController = createOsbbLockController({
-        document,
-        verifyPin: attempt => db.rpc('verify_lock_pin', { attempt }),
-        onUnlocked: () => {
-            setAuthSession();
-        },
-    });
-
-    if (IS_EMBEDDED_SHELL || localStorage.getItem('osbb_pin_enabled') === '0' || isAuthSessionValid()) {
-        lockController.hide();
-    }
-
     // ==========================================
-    // STAFF AUTH: персональний вхід поверх спільного PIN журналу.
-    // Роль сесії визначає доступ до Табеля (редагування) і заявок
-    // (повний "Диспетчер" таб vs "Мої заявки"). Ролі "охорона" немає.
+    // СЕСІЯ КЕРУВАННЯ. PIN прибрано (грудень 2026): застосунком користується лише власник.
+    // Профіль «Правління» з osbb_staff підставляється сам — його id потрібен RPC
+    // виконаних робіт (p_staff_id). Сервер з 051_disable_pins не перевіряє attempt,
+    // тому передаємо службове PIN_FREE_ATTEMPT.
     // ==========================================
     let staffSession = null;   // { id, name, role }
-    let staffPinCache = null;  // особистий PIN сесії — тримається лише в пам'яті, не в storage
-    let shellPinCache = /^\d{4}$/.test(window.__osbbShellPin || '') ? window.__osbbShellPin : null;
-    let staffAuthResolve = null;
+    const staffPinCache = PIN_FREE_ATTEMPT;
     let {
         photosCache,
         elevatorData,
@@ -153,7 +121,9 @@
         verifyDelete: (id, pin) => db.rpc('delete_photo', { p_photo_id: id, attempt: pin }),
         // Файл прибирає Edge Function photo-cleanup (у anon немає прав на видалення зі Storage).
         removeObject: async () => { requestPhotoCleanup(); },
-        requestDeletePin: callback => showPinModal('Видалення фото', 'PIN для видалення фото', callback, true),
+        requestDeletePin: callback => confirmModalController.show(() => callback(PIN_FREE_ATTEMPT), {
+            title: 'Видалити фото?', subtitle: 'Фото зникне з цього дня без можливості відновити.',
+        }),
         onCacheChanged: (cache, day, role) => {
             photosCache = cache;
             if (day === undefined || !role) return;
@@ -166,7 +136,7 @@
         onStatus: (status, error) => {
             const states = {
                 preview: ['ok', 'Превью'], uploading: ['loading', 'Завантажую…'], uploaded: ['ok', 'Фото збережено'],
-                deleted: ['ok', 'Фото видалено'], bad_pin: ['error', 'PIN не підтверджено'], error: ['error', 'Помилка фото'],
+                deleted: ['ok', 'Фото видалено'], bad_pin: ['error', 'Не вдалося видалити фото'], error: ['error', 'Помилка фото'],
             };
             const [kind, label] = states[status];
             if (error) console.error('photo error:', error);
@@ -186,110 +156,36 @@
         if (staffSession) saveStoredStaffSession(sessionStorage, staffSession);
     }
 
-    function staffLogout() {
-        staffSession = null;
-        staffPinCache = null;
-        clearStoredStaffSession(sessionStorage);
-        applyRoleGating();
-        openStaffLogin();
-    }
+    const confirmModalController = createOsbbConfirmModalController({ document });
 
-    const staffAuthController = createOsbbStaffAuthController({
-        document,
-        isPreview: IS_PREVIEW,
-        loadStaff: () => db.rpc('list_osbb_staff', {}),
-        filterStaff: person => isDispatcherStaffSession({ id: person.id, name: person.full_name, role: person.role }),
-        verifyPin: (staffId, attempt) => db.rpc('verify_staff_pin', { p_staff_id: staffId, attempt }),
-        renderStaffList: rows => rows.map(s => `
-            <button type="button" class="staff-login-item md-state-layer" data-staff-select="${escapeAttr(s.id)}">
-                <span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">${STAFF_ROLE_ICONS[s.role] || 'person'}</span>
-                <span class="staff-login-item-name">${escapeHtml(s.full_name)}</span>
-                <span class="staff-login-item-role">${escapeHtml(STAFF_ROLE_LABELS[s.role] || s.role)}</span>
-            </button>
-        `).join(''),
-        onAuthenticated: (session, pin) => {
-            const needsInitialTabLoad = !staffSession;
-            staffSession = session;
-            staffPinCache = pin;
-            saveStaffSession();
-            applyRoleGating();
-            const resolveAuth = staffAuthResolve;
-            staffAuthResolve = null;
-            document.querySelector('[data-staff-login-cancel]')?.classList.add('hidden');
-            resolveAuth?.(true);
-            if (needsInitialTabLoad && runtimeController) setTab(currentTab);
-        },
-    });
-
-    const pinModalController = createOsbbPinModalController({
-        document,
-        verifyPin: (rpc, attempt) => db.rpc(rpc, { attempt }),
-    });
-
+    // Підставляємо єдиний профіль керування (сьогодні — «Правління»). Без мережі чи
+    // з порожнім списком сесія лишається null — тоді збереження робіт покаже помилку.
     async function ensureStaffAuth() {
         loadStaffSession();
-        if (staffSession) {
-            if (shellPinCache) staffPinCache = shellPinCache;
-            applyRoleGating();
-            if (IS_EMBEDDED_SHELL && !staffPinCache) {
-                window.parent.postMessage({ type: 'osbb:request-shell-pin' }, window.location.origin);
+        if (!staffSession) {
+            let rows = [];
+            if (IS_PREVIEW) rows = [{ id: '00000000-0000-4000-8000-000000000001', full_name: 'Правління', role: 'board' }];
+            else {
+                try { rows = await db.rpc('list_osbb_staff', {}); }
+                catch (error) { console.warn('list_osbb_staff failed', error); rows = []; }
             }
-            return;
+            const person = (Array.isArray(rows) ? rows : [])
+                .map(row => ({ id: row?.id, name: row?.full_name, role: row?.role }))
+                .find(candidate => typeof candidate.id === 'string' && isDispatcherStaffSession(candidate));
+            if (person) {
+                staffSession = person;
+                saveStaffSession();
+            }
         }
-        if (shellPinCache && await staffAuthController.authenticateSingle(shellPinCache)) return;
-        if (IS_EMBEDDED_SHELL && !shellPinCache) {
-            window.parent.postMessage({ type: 'osbb:request-shell-pin' }, window.location.origin);
-        }
-        await openStaffLogin();
+        applyRoleGating();
     }
 
-    window.addEventListener('osbb:shell-pin', event => {
-        const pin = event.detail;
-        if (!/^\d{4}$/.test(pin || '')) return;
-        shellPinCache = pin;
-    });
-    window.addEventListener('osbb:shell-pin-cleared', () => {
-        shellPinCache = null;
-        staffPinCache = null;
-    });
-
-    function openStaffLogin() {
-        return staffAuthController.open();
+    async function requestStaffReauth() {
+        await ensureStaffAuth();
+        return Boolean(staffSession);
     }
 
-    function requestStaffReauth() {
-        if (staffSession) return staffAuthController.requestReauth(staffSession);
-        if (staffAuthResolve) staffAuthResolve(false);
-        document.querySelector('[data-staff-login-cancel]')?.classList.remove('hidden');
-        void openStaffLogin();
-        return new Promise(resolve => { staffAuthResolve = resolve; });
-    }
-
-    function cancelPendingStaffAccess() {
-        const resolveAuth = staffAuthResolve;
-        staffAuthResolve = null;
-        resolveAuth?.(false);
-        document.getElementById('staff-login-modal')?.style.setProperty('display', 'none');
-        document.querySelector('[data-staff-login-cancel]')?.classList.add('hidden');
-    }
-
-    document.addEventListener('click', (e) => {
-        const staffButton = e.target.closest('[data-staff-select]');
-        if (staffButton) { staffAuthController.select(staffButton.dataset.staffSelect); return; }
-        const digitBtn = e.target.closest('[data-staff-pin-digit]');
-        if (digitBtn) { staffAuthController.press(digitBtn.dataset.staffPinDigit); return; }
-        if (e.target.closest('[data-staff-pin-delete]')) { staffAuthController.deleteDigit(); return; }
-        if (e.target.closest('[data-staff-pin-back]')) { staffAuthController.back(); return; }
-        if (e.target.closest('[data-staff-login-cancel]')) {
-            staffAuthController.back();
-            cancelPendingStaffAccess();
-            return;
-        }
-    });
-
-    // dispatcher/admin/board — рівнозначні "повний доступ" ролі: увесь журнал,
-    // редагування Табеля, заявки. "Зміни" сюди не входять навмисно — той таб
-    // захищений серверною перевіркою загального PIN (verify_work_shifts_pin), незалежно від ролей.
+    // dispatcher/admin/board — рівнозначні "повний доступ" ролі: увесь журнал і Табель.
     function isDispatcherSession() {
         return isDispatcherStaffSession(staffSession);
     }
@@ -337,19 +233,14 @@
     const roleNames = { electrician: 'Електрик', janitor: 'Двірник', plumber: 'Сантехнік' };
 
     let currentYear, currentMonth;
-    // «Зміни» захищені окремим PIN, тому через URL туди не пускаємо — лише через requestTab.
-    let currentTab = ['completed-work', 'garbage', 'tabel'].includes(URL_SECTION) ? URL_SECTION : 'garbage';
+    let currentTab = ['completed-work', 'garbage', 'shifts', 'tabel'].includes(URL_SECTION) ? URL_SECTION : 'garbage';
     let runtimeController;
 
     // Дані журналу сміття (оголошено заздалегідь, щоб уникнути race condition при ранньому виклику gInitDashboard)
     let gMonthlyTotals = {}; // { "2026-0": 12, "2026-1": 8, ... } для графіку
 
     const gMonths = ["Січень","Лютий","Березень","Квітень","Травень","Червень","Липень","Серпень","Вересень","Жовтень","Листопад","Грудень"];
-    const gWorkerNames = {
-        'serhiy':    'Сергій Ш.',
-        'maksym':    'Максим А.',
-        'oleksandr': 'Напарник'
-    };
+    const gWorkerNames = GARBAGE_WORKERS;
     // Типи сміття — тепер незалежні один від одного, в один день можна вказати кілька з власною кількістю
     const gTypeLabels = {
         'plastic': 'Пластик',
@@ -445,7 +336,7 @@
     // ГРАФІК ЗМІН (Supabase)
     // ==========================================
     let shiftNames = { sergiy:'Сергій', oleksandr:'Напарник', third:'Третій співробітник' };
-    let shiftPinCache = '';
+    const shiftPinCache = PIN_FREE_ATTEMPT;
     let shiftCalendarController;
 
     const shiftSettingsController = createOsbbShiftSettingsController({
@@ -908,48 +799,16 @@
     }
 
     function bindOsbbStaticControls() {
-        document.querySelectorAll('[data-lock-digit]').forEach((button) => {
-            button.addEventListener('click', () => lockController.press(button.dataset.lockDigit));
-        });
-        document.querySelector('[data-lock-delete]')?.addEventListener('click', lockController.deleteDigit);
-
-        document.querySelectorAll('[data-pin-modal-digit]').forEach((button) => {
-            button.addEventListener('click', () => pinModalController.press(button.dataset.pinModalDigit));
-        });
-        document.querySelector('[data-pin-modal-cancel]')?.addEventListener('click', pinModalController.cancel);
-        document.querySelector('[data-pin-modal-delete]')?.addEventListener('click', pinModalController.deleteDigit);
-        document.getElementById('pin-modal')?.addEventListener('keydown', pinModalController.handleKeydown);
+        document.querySelector('[data-confirm-modal-ok]')?.addEventListener('click', () => void confirmModalController.confirm());
+        document.querySelector('[data-confirm-modal-cancel]')?.addEventListener('click', confirmModalController.cancel);
+        const confirmOverlay = document.getElementById('confirm-modal');
+        confirmOverlay?.addEventListener('keydown', confirmModalController.handleKeydown);
+        confirmOverlay?.addEventListener('click', event => { if (event.target === confirmOverlay) confirmModalController.cancel(); });
 
         document.querySelector('[data-theme-toggle]')?.addEventListener('click', toggleTheme);
-        const pinToggle = document.querySelector('[data-security-pin]');
-        const autoLockToggle = document.querySelector('[data-security-auto-lock]');
-        const readSecurityFlag = key => localStorage.getItem(key) !== '0';
-        const notifySecurityChanged = () => window.parent?.postMessage({ type:'osbb:security-settings-changed' }, window.location.origin);
-        if (pinToggle) {
-            pinToggle.checked = readSecurityFlag('osbb_pin_enabled');
-            pinToggle.addEventListener('change', () => {
-                localStorage.setItem('osbb_pin_enabled', pinToggle.checked ? '1' : '0');
-                if (!pinToggle.checked && autoLockToggle) {
-                    autoLockToggle.checked = false;
-                    localStorage.setItem('osbb_auto_lock_enabled', '0');
-                }
-                notifySecurityChanged();
-            });
-        }
-        if (autoLockToggle) {
-            autoLockToggle.checked = readSecurityFlag('osbb_auto_lock_enabled') && readSecurityFlag('osbb_pin_enabled');
-            autoLockToggle.addEventListener('change', () => {
-                localStorage.setItem('osbb_auto_lock_enabled', autoLockToggle.checked ? '1' : '0');
-                notifySecurityChanged();
-            });
-        }
-        // Тему й безпеку можна змінити й у налаштуваннях shell — підхоплюємо без перезавантаження.
+        // Тему можна змінити й у налаштуваннях shell — підхоплюємо без перезавантаження.
         window.addEventListener('storage', (event) => {
             if (event.key === 'selected_theme' && event.newValue) changeTheme(event.newValue);
-            if (event.key === 'osbb_pin_enabled' || event.key === 'osbb_auto_lock_enabled') {
-                if (pinToggle) pinToggle.checked = readSecurityFlag('osbb_pin_enabled');
-                if (autoLockToggle) autoLockToggle.checked = readSecurityFlag('osbb_auto_lock_enabled') && readSecurityFlag('osbb_pin_enabled');
-            }
         });
         document.querySelectorAll('[data-calendar-select]').forEach((select) => {
             select.addEventListener('change', () => initCalendar());
@@ -1189,7 +1048,9 @@
         upsertMonth:row => db.from('garbage').upsert(row), fetchYear:() => db.from('garbage').select('month_key,data'),
         saveDay:(args, requestOptions) => db.rpcResult('save_garbage_day', args, requestOptions),
         resetMonth:args => db.rpc('reset_month', args),
-        requestResetPin:callback => showPinModal('Скидання сміття', 'PIN для очищення місяця', callback, true),
+        requestResetPin:callback => confirmModalController.show(() => callback(PIN_FREE_ATTEMPT), {
+            title:'Очистити місяць?', subtitle:'Усі записи сміття за цей місяць буде видалено.', confirmLabel:'Очистити',
+        }),
         render:() => { gData = garbageController.getData(); gRender(); },
     });
     let gData = garbageController.getData();
@@ -1389,13 +1250,6 @@
     }
 
     const gClearMonth = () => garbageController.clearMonth();
-    // ==========================================
-    // PIN MODAL
-    // ==========================================
-    function showPinModal(title, sub, callback, danger = false, verifyRpc = 'verify_reset_pin') {
-        pinModalController.show(callback, { title, subtitle: sub, danger, verifyRpc });
-    }
-
     const defaultOperatorName = 'Керування';
     // ЛІФТЕР: короткий журнал відміток у вкладці «Виконані роботи».
     // Один рядок на місяць у elevator_visits,
@@ -1594,7 +1448,7 @@
     const completedWorkController = createOsbbCompletedWorkController({
         getScope:completedWorkScope, loadRows:loadCompletedWorkRows,
         saveRow:args=>db.rpc('save_completed_work',args), deleteRow:args=>db.rpc('delete_completed_work',args),
-        getSession:()=>staffSession, getPin:()=>staffPinCache, clearPin:()=>{staffPinCache=null;}, requestReauth:requestStaffReauth,
+        getSession:()=>staffSession, getPin:()=>staffSession?staffPinCache:null, clearPin:()=>{}, requestReauth:requestStaffReauth,
         render:completedWorkRender, setStatus:completedWorkStatus, showToast,
     });
     const completedWorkInitTab = () => completedWorkController.load();
@@ -1671,24 +1525,6 @@
     function updateNetworkBadge() {
         return runtimeController.updateNetworkBadge();
     }
-    // ============================================================
-    // AUTO-LOCK — блокування через 30 хвилин бездіяльності
-    // ============================================================
-    function triggerAutoLock() {
-        lockController.show();
-    }
-
-    const autoLockController = createAutoLockController(triggerAutoLock);
-
-    // Скидати таймер на будь-яку активність користувача
-    ['click','touchstart','keydown','scroll','mousemove'].forEach(evt =>
-        document.addEventListener(evt, () => {
-            if (localStorage.getItem('osbb_pin_enabled') !== '0' && localStorage.getItem('osbb_auto_lock_enabled') !== '0') autoLockController.reset();
-            else autoLockController.stop();
-        }, { passive: true })
-    );
-    if (localStorage.getItem('osbb_pin_enabled') !== '0' && localStorage.getItem('osbb_auto_lock_enabled') !== '0') autoLockController.reset();
-
     // CSS для спін-анімації кнопки refresh
     const styleEl = document.createElement('style');
     styleEl.textContent = '@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }';
@@ -1704,11 +1540,9 @@
     runtimeController = createOsbbRuntimeController({
         document, window, navigator, isPreview:IS_PREVIEW, tabs:ALL_TABS, initialTab:currentTab,
         isTabAllowed:isTabAllowedForSession,
-        requestShiftPin:callback=>showPinModal('PIN розділу «Зміни»','Введіть окремий PIN для доступу',callback,false,'verify_work_shifts_pin'),
-        onShiftAuthorized:attempt=>{shiftPinCache=attempt;},
         getSelectedMonth:()=>({year:Number.parseInt(yearSelect.value,10),month:Number.parseInt(monthSelect.value,10)}),
         onMonthChanged:month=>{if(month.year!==currentYear||month.month!==currentMonth)clearCompletedWorkEntry();currentYear=month.year;currentMonth=month.month;},
-        onTabChanged:tab=>{if(tab!=='shifts')shiftPinCache='';if(tab!=='completed-work')clearCompletedWorkEntry();currentTab=tab;updateContextualJournalControls(tab);renderEmbeddedSectionTitle(tab);notifyShellSection(tab);},
+        onTabChanged:tab=>{if(tab!=='completed-work')clearCompletedWorkEntry();currentTab=tab;updateContextualJournalControls(tab);renderEmbeddedSectionTitle(tab);notifyShellSection(tab);},
         loadPhotos:async()=>{photosCache=null;if(!IS_PREVIEW)await loadAllPhotosForMonth();}, updateToday:updateTodayBtn,
         loadDashboard:gInitDashboard,
         loaders:{garbage:gInitTab,'completed-work':async()=>{await completedWorkInitTab();await elevatorInitTab();},shifts:shiftInitTab,tabel:attInitTab},
@@ -1729,7 +1563,6 @@
     bindCompletedWorkActions();
     bindDayDetailSwipe();
     setTab(currentTab, { load: false });
-    if (URL_SECTION === 'shifts') requestTab('shifts');
     const openTodayOnLoad = URL_FOCUS === 'today' && TODAY_SECTIONS.includes(currentTab) && isTabAllowedForSession(currentTab);
     if (URL_FOCUS && !openTodayOnLoad) setTimeout(() => focusJournalTarget(URL_FOCUS), 300);
     window.addEventListener('message', event => {
@@ -1751,10 +1584,11 @@
         if (requested && section === 'completed-work' && focus === 'search' && typeof query === 'string' && query.trim()) {
             openCompletedWorkSearch(query.trim().slice(0, 160));
         }
-        // «Зміни» спершу питають PIN: повертаємо shell фактичний розділ, щоб меню не підсвічувало чужий.
+        // Повертаємо shell фактичний розділ, щоб меню підсвічувало саме його.
         notifyShellSection(currentTab);
         if (event.data.focus) setTimeout(() => focusJournalTarget(event.data.focus), 150);
     });
     if (openTodayOnLoad) void openJournalToday(currentTab);
     else void initCalendar();
+    void ensureStaffAuth();
     initRealtime();

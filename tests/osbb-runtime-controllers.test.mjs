@@ -61,7 +61,7 @@ test('runtime controller gates tabs and runs the selected loader', async () => {
   const elements=new Map(); const element=()=>({classList:{toggle(){}},toggleAttribute(){},setAttribute(){},style:{}});
   const document={activeElement:null,getElementById:id=>{if(!elements.has(id))elements.set(id,element());return elements.get(id);}};
   let loaded=0,tab=''; const runtime=createOsbbRuntimeController({document,window:{addEventListener(){}},navigator:{onLine:true},isPreview:true,
-    tabs:['dispatcher','tabel'],initialTab:'dispatcher',isTabAllowed:value=>value!=='tabel',isDispatcher:()=>true,requestShiftPin(){},
+    tabs:['dispatcher','tabel'],initialTab:'dispatcher',isTabAllowed:value=>value!=='tabel',isDispatcher:()=>true,
     getSelectedMonth:()=>({year:2026,month:7}),loadPhotos:async()=>{},updateToday(){},loadDashboard:async()=>{},
     loaders:{dispatcher:async()=>{loaded++;}},setSyncStatus(){},showToast(){},subscriptions:[],onTabChanged:value=>{tab=value;}});
   assert.equal(runtime.requestTab('tabel'),false); assert.equal(runtime.setTab('dispatcher'),true); await Promise.resolve();
@@ -70,24 +70,20 @@ test('runtime controller gates tabs and runs the selected loader', async () => {
 
 test('runtime calendar publishes a valid month before loading active data', async () => {
   const order=[]; const runtime=createOsbbRuntimeController({document:{getElementById:()=>null,activeElement:null},window:{addEventListener(){}},navigator:{onLine:true},
-    isPreview:true,tabs:['dispatcher'],initialTab:'dispatcher',isTabAllowed:()=>true,isDispatcher:()=>true,requestShiftPin(){},
+    isPreview:true,tabs:['dispatcher'],initialTab:'dispatcher',isTabAllowed:()=>true,isDispatcher:()=>true,
     getSelectedMonth:()=>({year:2026,month:7}),onMonthChanged:()=>order.push('month'),loadPhotos:async()=>order.push('photos'),
     updateToday:()=>order.push('today'),loadDashboard:async()=>order.push('dashboard'),loaders:{dispatcher:async()=>order.push('loader')},setSyncStatus(){},showToast(){},subscriptions:[]});
   await runtime.initCalendar(); assert.deepEqual(order,['month','photos','today','loader','dashboard']);
 });
 
-test('runtime verifies the shifts PIN once on entry and publishes it for later actions', () => {
+test('runtime opens the shifts tab directly without a PIN', () => {
   const element=()=>({classList:{toggle(){}},toggleAttribute(){},setAttribute(){}});
   const document={activeElement:null,getElementById:()=>element()};
-  let promptCount=0, authorizedPin='', activeTab='garbage';
+  let activeTab='garbage';
   const runtime=createOsbbRuntimeController({document,window:{addEventListener(){}},navigator:{onLine:true},isPreview:true,
-    tabs:['garbage','shifts'],initialTab:'garbage',isTabAllowed:()=>true,isDispatcher:()=>true,
-    requestShiftPin:callback=>{promptCount++;callback('4321');},onShiftAuthorized:pin=>{authorizedPin=pin;},
+    tabs:['garbage','shifts'],initialTab:'garbage',isTabAllowed:()=>true,
     onTabChanged:tab=>{activeTab=tab;},getSelectedMonth:()=>({year:2026,month:7}),loadPhotos:async()=>{},updateToday(){},
     loadDashboard:async()=>{},loaders:{},setSyncStatus(){},showToast(){},subscriptions:[]});
   assert.equal(runtime.requestTab('shifts'),true);
-  assert.equal(runtime.requestTab('shifts'),true);
-  assert.equal(promptCount,1);
-  assert.equal(authorizedPin,'4321');
   assert.equal(activeTab,'shifts');
 });

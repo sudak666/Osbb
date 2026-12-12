@@ -15,6 +15,16 @@ export interface GarbageRow {
 
 export type GarbageMonthData = Record<string, GarbageRow>;
 
+/** Хто приймав вивіз сміття: ключ у `garbage.data[день].worker` → підпис. Ті самі ключі перевіряє save_dashboard_garbage (052). */
+export const GARBAGE_WORKERS = {
+    serhiy: 'Сергій Ш.',
+    maksym: 'Максим А.',
+    oleksandr: 'Напарник',
+} as const;
+export type GarbageWorker = keyof typeof GARBAGE_WORKERS;
+export const isGarbageWorker = (value: unknown): value is GarbageWorker =>
+    typeof value === 'string' && Object.hasOwn(GARBAGE_WORKERS, value);
+
 export interface GarbageMigrationResult {
     data: GarbageMonthData | null | undefined;
     migrated: boolean;

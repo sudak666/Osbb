@@ -32,7 +32,8 @@ export type ToastFn = (message: string, type?: string) => void;
 export type SetButtonLoadingFn = (button: HTMLElement | null | undefined, label: string) => (() => void) | null;
 
 export type DeletePinOutcome = { ok: boolean; reason?: string };
-export type RequestDeletePinFn = (title: string, action: (pin: string) => Promise<DeletePinOutcome | undefined | void>) => void;
+/** Видалення без PIN (грудень 2026): `attempt` — службове значення, сервер його не перевіряє. */
+export type RequestDeletePinFn = (title: string, action: (attempt: string) => Promise<DeletePinOutcome | undefined | void>) => void;
 
 /**
  * Мінімальний структурний тип supabase-js клієнта, який використовують

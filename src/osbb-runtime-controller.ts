@@ -22,7 +22,6 @@ export interface OsbbRuntimeControllerOptions {
     tabs: readonly string[];
     initialTab: string;
     isTabAllowed(tab: string): boolean;
-    requestShiftPin(onAuthorized: (attempt: string) => void): void;
     getSelectedMonth(): CalendarMonth;
     loadPhotos(): Promise<unknown>;
     updateToday(): void;
@@ -36,12 +35,11 @@ export interface OsbbRuntimeControllerOptions {
     warn?: WarnFn;
     subscriptions: readonly OsbbRealtimeSubscription[];
     onTabChanged?: (tab: string) => void;
-    onShiftAuthorized?: (attempt: string) => void;
     onMonthChanged?: (month: CalendarMonth) => void;
 }
 
 export function createOsbbRuntimeController(options: OsbbRuntimeControllerOptions) {
-    const { document, window, navigator, isPreview, tabs, initialTab, isTabAllowed, requestShiftPin,
+    const { document, window, navigator, isPreview, tabs, initialTab, isTabAllowed,
         getSelectedMonth, loadPhotos, updateToday, loadDashboard, loaders, setSyncStatus, createRealtimeClient,
         showToast, onlineIcon, offlineIcon, warn = console.warn } = options;
     let currentTab=initialTab, realtimeChannel: unknown=null;
@@ -58,11 +56,6 @@ export function createOsbbRuntimeController(options: OsbbRuntimeControllerOption
     }
     function requestTab(tab: string) {
         if(!isTabAllowed(tab)) { showToast('Цей розділ вам недоступний'); return false; }
-        if(tab==='shifts') {
-            if(currentTab==='shifts') return true;
-            requestShiftPin(attempt=>{ options.onShiftAuthorized?.(attempt); setTab(tab); });
-            return true;
-        }
         return setTab(tab);
     }
     async function initCalendar(afterSectionLoaded?: () => void) {

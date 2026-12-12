@@ -187,7 +187,7 @@ function createSkladItemCrudController(options) {
     if (!deletingId) return;
     const id = deletingId;
     closeModal("delModal");
-    requestDeletePin("PIN для видалення товару", async (pin) => {
+    requestDeletePin("Видалити товар?", async (pin) => {
       const result = await runDeleteRpc("delete_inventory_item", { p_item_id: id, attempt: pin });
       if (result.ok) {
         toast("Товар видалено", "info");

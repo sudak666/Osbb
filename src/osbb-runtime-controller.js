@@ -9,7 +9,6 @@ function createOsbbRuntimeController(options) {
     tabs,
     initialTab,
     isTabAllowed,
-    requestShiftPin,
     getSelectedMonth,
     loadPhotos,
     updateToday,
@@ -45,14 +44,6 @@ function createOsbbRuntimeController(options) {
     if (!isTabAllowed(tab)) {
       showToast("Цей розділ вам недоступний");
       return false;
-    }
-    if (tab === "shifts") {
-      if (currentTab === "shifts") return true;
-      requestShiftPin((attempt) => {
-        options.onShiftAuthorized?.(attempt);
-        setTab(tab);
-      });
-      return true;
     }
     return setTab(tab);
   }

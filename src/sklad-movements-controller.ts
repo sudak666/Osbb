@@ -324,7 +324,7 @@ export function createSkladMovementsController(options: SkladMovementsController
     const id = pending('deletingLogId');
     if (!id) return;
     closeModal('delLogModal');
-    requestDeletePin('PIN для видалення запису', async pin => {
+    requestDeletePin('Видалити запис видачі?', async pin => {
       const result = await runDelete('delete_inventory_log', { p_log_id: id, attempt: pin });
       if (result.ok) { toast('Запис видалено, товар повернуто на склад', 'success'); setPending('deletingLogId', null); await loadItems(); await loadLogs(); }
       return result;
@@ -342,7 +342,7 @@ export function createSkladMovementsController(options: SkladMovementsController
     const id = pending('deletingReceiptId');
     if (!id) return;
     closeModal('delReceiptModal');
-    requestDeletePin('PIN для видалення приходу', async pin => {
+    requestDeletePin('Видалити прихід?', async pin => {
       const result = await runDelete('delete_inventory_receipt', { p_receipt_id: id, attempt: pin });
       if (result.ok) { toast('Прихід видалено, залишок скориговано', 'success'); setPending('deletingReceiptId', null); await loadItems(); await loadReceipts(); }
       return result;
