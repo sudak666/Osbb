@@ -2,7 +2,7 @@ import { plural } from './uk-plural.ts';
 import { escapeHtml, isUuid } from './app-security.ts';
 import { attendanceHours, formatAttendanceDuration, normalizeAttendanceMonth, type AttendanceCell } from './osbb-attendance.ts';
 import { elevatorEntriesFromResponse, type ElevatorEntry } from './osbb-elevator.ts';
-import { garbageBins, garbageMonthKeyCandidates, migrateGarbageData, normalizeGarbageMonth } from './osbb-garbage.ts';
+import { GARBAGE_WORKERS, garbageBins, garbageMonthKeyCandidates, isGarbageWorker, migrateGarbageData, normalizeGarbageMonth } from './osbb-garbage.ts';
 import { buildMonthlyReportSheets, monthlyReportFileName, monthRange, type ReportIssue, type ReportItem, type ReportReceipt, type ReportWork } from './monthly-report.ts';
 import { estimatedItemValue } from './sklad-domain.ts';
 import { isLowStock } from './sklad-purchasing.ts';
@@ -11,7 +11,8 @@ import type { SupabaseRestClient } from './supabase-api.ts';
 import { bindDashboardActions, type DashboardTicket } from './shell-dashboard-actions.ts';
 
 // «Головна» (листопад 2026): один екран зі станом будинку на сьогодні.
-// Лише читає вже наявні таблиці журналу й складу — нічого не записує.
+// Читає таблиці журналу й складу; швидкі дії (табель, сміття, видача, заявки) —
+// через RPC у shell-dashboard-actions.ts.
 
 export type StaffRole = 'electrician' | 'janitor' | 'plumber';
 const STAFF_ROLES: readonly StaffRole[] = ['electrician', 'janitor', 'plumber'];
@@ -25,29 +26,32 @@ const MONTHS_NOMINATIVE = ['січень', 'лютий', 'березень', 'к
 const WEEKDAYS = ['неділя', 'понеділок', 'вівторок', 'середа', 'четвер', 'пʼятниця', 'субота'];
 /** Той самий поріг, що й у складі (sortLowStockItems): ≤ 3 одиниць — «мало». */
 
-export interface AttendanceTodayRow { role: StaffRole; label: string; status: 'working' | 'away' | 'done' | 'none' | 'partial'; text: string; absence: string }
+export interface AttendanceTimes { checkIn: string; breakStart: string; breakEnd: string; checkOut: string }
+export interface AttendanceTodayRow { role: StaffRole; label: string; status: 'working' | 'away' | 'done' | 'none' | 'partial'; text: string; absence: string; times: AttendanceTimes }
 
 export function attendanceToday(monthData: unknown, day: number): AttendanceTodayRow[] {
     const dayData = normalizeAttendanceMonth(monthData)[String(day)] || {};
-    return STAFF_ROLES.map((role) => {
+    return STAFF_ROLES.map((role): AttendanceTodayRow => {
         const cell = dayData[role] || {};
         const label = ROLE_LABELS[role];
+        const times: AttendanceTimes = { checkIn: cell.checkIn || '', breakStart: cell.breakStart || '', breakEnd: cell.breakEnd || '', checkOut: cell.checkOut || '' };
+        const row = (status: AttendanceTodayRow['status'], text: string, absenceText: string) => ({ role, label, status, text, absence: absenceText, times });
         // Відсутність (вийшов/повернувся) уже вирахувана з годин — показуємо її, щоб «11:00–16:00 · 3 год» не дивувало.
         const absence = cell.breakStart && cell.breakEnd ? `відсутність ${cell.breakStart}–${cell.breakEnd}` : '';
         if (cell.checkIn && cell.checkOut && Boolean(cell.breakStart) === Boolean(cell.breakEnd)) {
             const hours = attendanceHours(cell);
-            return { role, label, status: 'done', text: `${cell.checkIn}–${cell.checkOut} · ${formatAttendanceDuration(hours)}`, absence };
+            return row('done', `${cell.checkIn}–${cell.checkOut} · ${formatAttendanceDuration(hours)}`, absence);
         }
         if (cell.checkIn && !cell.checkOut && cell.breakStart && !cell.breakEnd) {
-            return { role, label, status: 'away', text: `Відсутній з ${cell.breakStart}`, absence };
+            return row('away', `Відсутній з ${cell.breakStart}`, absence);
         }
-        if (cell.checkIn && !cell.checkOut && (!cell.breakEnd || cell.breakStart)) return { role, label, status: 'working', text: `На роботі з ${cell.checkIn}`, absence };
-        if (Object.values(cell).some(Boolean)) return { role, label, status: 'partial', text: 'Уточніть час у табелі', absence };
-        return { role, label, status: 'none', text: 'Не відмічено', absence: '' };
+        if (cell.checkIn && !cell.checkOut && (!cell.breakEnd || cell.breakStart)) return row('working', `На роботі з ${cell.checkIn}`, absence);
+        if (Object.values(cell).some(Boolean)) return row('partial', 'Час внесено не повністю', absence);
+        return row('none', 'Не відмічено', '');
     });
 }
 
-export interface GarbageTodaySummary { recorded: boolean; bins: number; time: string; monthDays: number; monthBins: number }
+export interface GarbageTodaySummary { recorded: boolean; bins: number; time: string; worker: string; monthDays: number; monthBins: number }
 
 export function garbageToday(monthData: unknown, day: number): GarbageTodaySummary {
     const month = normalizeGarbageMonth(monthData);
@@ -61,7 +65,8 @@ export function garbageToday(monthData: unknown, day: number): GarbageTodaySumma
         monthDays += 1;
         monthBins += garbageBins(value.types);
     }
-    return { recorded: isRecorded(row), bins: garbageBins(row?.types), time: typeof row?.time === 'string' ? row.time : '', monthDays, monthBins };
+    const worker = isGarbageWorker(row?.worker) ? row.worker : '';
+    return { recorded: isRecorded(row), bins: garbageBins(row?.types), time: typeof row?.time === 'string' ? row.time : '', worker, monthDays, monthBins };
 }
 
 export interface StockItemLike { id: number | string; name?: string; quantity: number; unit?: string | null; price_unit?: number | null; is_internal?: boolean | null; min_quantity?: number | null }
@@ -141,8 +146,12 @@ interface DashboardData {
 
 interface DashboardActionsState {
     tickets: readonly DashboardTicket[] | null;
+    /** Заявки не завантажились (мережа) — показати «Спробувати ще» замість заглушки. */
+    ticketsFailed?: boolean;
     worksView: 'active' | 'done';
     undoClose?: { closeId: string } | null;
+    /** Хто приймав сміття минулого разу — підставляється в новий запис. */
+    lastGarbageWorker?: string;
 }
 
 const icon = (name: string, extra = '') => `<span class="material-symbols-rounded${extra ? ` ${extra}` : ''}" aria-hidden="true">${name}</span>`;
@@ -171,23 +180,35 @@ function renderAttendance(data: Loadable<AttendanceTodayRow[]>, canEdit: boolean
             : row.status === 'away' ? button('Повернувся', 'breakEnd')
             : row.status === 'working' ? (row.absence ? '' : button('Відлучився', 'breakStart')) + button('Пішов', 'checkOut')
             : '';
+        const edit = `<button type="button" class="home-btn home-btn--outlined home-btn--icon md-state-layer" data-attendance-edit="${row.role}" aria-label="${row.label} — змінити час" data-tip="Змінити час">${icon('edit')}</button>`;
         return `<li class="home-row home-attendance-row"><span class="home-row-icon">${icon(ROLE_ICONS[row.role])}</span>
             <span class="home-row-main"><strong>${escapeHtml(row.label)}</strong><small>${escapeHtml(row.text)}</small>${row.absence ? `<small>${escapeHtml(row.absence)}</small>` : ''}</span>
-            ${canEdit && actions ? `<div class="home-inline">${actions}</div>` : ''}</li>`;
+            ${canEdit ? `<div class="home-inline">${actions}${edit}</div>` : ''}</li>`;
     }).join('')}</ul>`;
     return card('attendance', 'Табель сьогодні', 'schedule', body, go('tabel', 'Повний табель', 'chevron_right', 'text', 'today'));
 }
 
-function renderGarbage(data: Loadable<GarbageTodaySummary>, monthName: string, canEdit: boolean): string {
+function renderGarbage(data: Loadable<GarbageTodaySummary>, monthName: string, canEdit: boolean, lastWorker = ''): string {
     if (data.state !== 'ok') return card('garbage', 'Вивіз сміття', 'delete', data.state === 'loading' ? skeleton : failed);
     const g = data.value;
+    const workerName = isGarbageWorker(g.worker) ? GARBAGE_WORKERS[g.worker] : '';
     const status = g.recorded
-        ? `<p class="home-status is-ok">${icon('check_circle')}<span><strong>${g.bins}</strong> ${plural(g.bins, 'бак', 'баки', 'баків')} внесено${g.time ? ` о <time>${escapeHtml(g.time)}</time>` : ''}</span></p>`
+        ? `<p class="home-status is-ok">${icon('check_circle')}<span><strong>${g.bins}</strong> ${plural(g.bins, 'бак', 'баки', 'баків')}${g.time ? ` о <time>${escapeHtml(g.time)}</time>` : ''}${workerName ? `, приймав ${escapeHtml(workerName)}` : ''}</span></p>`
         : `<p class="home-status is-warn">${icon('pending')}<span>Сьогодні ще не записано</span></p>`;
     const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${plural(g.monthDays, 'день', 'дні', 'днів')}, ${g.monthBins} ${plural(g.monthBins, 'бак', 'баки', 'баків')}</p>`;
-    const form = canEdit ? `<form id="home-garbage-form" class="home-inline" data-dashboard-garbage${g.recorded ? ' hidden' : ''}>
-        <label class="home-field">Кількість баків<input name="bins" type="number" inputmode="numeric" min="0" max="999" step="1" ${g.recorded ? `value="${g.bins}"` : ''} required></label>
-        <button class="home-btn home-btn--tonal md-state-layer" type="submit">Зберегти</button>
+    const selectedWorker = g.worker || (isGarbageWorker(lastWorker) ? lastWorker : '');
+    const picks = Object.entries(GARBAGE_WORKERS).map(([value, label]) =>
+        `<label class="home-pick md-state-layer"><input type="radio" name="worker" value="${value}"${value === selectedWorker ? ' checked' : ''}>${icon('check', 'home-pick-icon')}<span>${escapeHtml(label)}</span></label>`).join('');
+    const form = canEdit ? `<form id="home-garbage-form" class="home-garbage-form" data-dashboard-garbage${g.recorded ? ' hidden' : ''} novalidate>
+        <div class="home-garbage-fields">
+            <label class="home-field">Кількість баків<input name="bins" type="number" inputmode="numeric" min="0" max="999" step="1" ${g.recorded ? `value="${g.bins}"` : ''} required></label>
+            <label class="home-field">Час вивозу<input name="time" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="зараз" data-time-mask value="${escapeHtml(g.time)}"></label>
+        </div>
+        <fieldset class="home-picks"><legend>Хто приймав</legend><div class="home-picks-row">${picks}</div></fieldset>
+        <div class="home-inline">
+            <button class="home-btn home-btn--tonal md-state-layer" type="submit">${icon('check')}<span>Зберегти</span></button>
+            ${g.recorded ? '<button type="button" class="home-btn home-btn--text md-state-layer" data-garbage-cancel>Скасувати</button>' : ''}
+        </div>
     </form>` : '';
     const edit = canEdit && g.recorded ? actionButton('Змінити', 'data-garbage-edit aria-controls="home-garbage-form" aria-expanded="false"', 'outlined', 'edit') : '';
     return card('garbage', 'Вивіз сміття', 'delete', `<div class="home-inline">${status}${edit}</div>` + form + month, go('garbage', 'Журнал сміття', 'chevron_right', 'text', 'today'));
@@ -232,7 +253,9 @@ function renderWorks(data: DashboardData['works'], monthName: string, state?: Da
     const footer = go('completed-work', 'Додати виконану роботу', 'add');
     if (state?.worksView === 'active') {
         const ordered = tickets ? [...tickets].sort((a, b) => Number(Boolean(a.worker_role)) - Number(Boolean(b.worker_role))) : [];
-        const list = tickets === null ? `<div>${actionButton('Відкрити заявки', 'data-tickets-unlock')}</div>` : tickets.length ?
+        const list = tickets === null
+            ? (state?.ticketsFailed ? `<p class="home-error">${icon('cloud_off')}Заявки не завантажились.</p><div>${actionButton('Спробувати ще', 'data-tickets-retry', 'outlined', 'refresh')}</div>` : skeleton)
+            : tickets.length ?
             `<ul class="home-list home-list--compact">${ordered.map((ticket) => {
                 const id = escapeHtml(ticket.id);
                 const status = ticket.started ? 'В роботі' : ticket.worker_role ? 'Передано' : 'Без виконавця';
@@ -310,7 +333,7 @@ export function renderDashboard(data: DashboardData, now: Date, refreshStatus: D
         <p class="home-report-status" role="status" aria-live="polite"></p>
         <div class="home-grid">
             <div class="home-col">
-                ${renderGarbage(data.garbage, monthName, Boolean(actions))}
+                ${renderGarbage(data.garbage, monthName, Boolean(actions), actions?.lastGarbageWorker)}
                 ${renderWorks(data.works, monthName, actions)}
                 ${renderElevator(data.elevator, now)}
             </div>
@@ -354,6 +377,7 @@ export function createShellDashboard(options: ShellDashboardOptions) {
         container, client, warn, now: clock, refresh: async () => { if (loading) await loading; await refresh(true); },
         getItems: () => stockItems,
         getGarbageMonth: () => garbageMonth,
+        getAttendance: () => (dashboardView?.data.attendance.state === 'ok' ? dashboardView.data.attendance.value : []),
         onViewChanged: () => {
             if (dashboardView) render(dashboardView.data, dashboardView.now, dashboardView.status);
         },
@@ -532,5 +556,5 @@ export function createShellDashboard(options: ShellDashboardOptions) {
         return loading;
     }
 
-    return { refresh, downloadReport, lock: actions.lock };
+    return { refresh, downloadReport };
 }

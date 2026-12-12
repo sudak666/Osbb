@@ -76,10 +76,7 @@ function createSkladPhotoController(options) {
   async function remove() {
     if (!photoItemId) return;
     const itemId = photoItemId;
-    requestDeletePin("PIN для видалення фото", async (pin) => {
-      const { data: valid, error: pinError } = await db.rpc("verify_pin", { attempt: pin });
-      if (pinError) return { ok: false, reason: "network" };
-      if (valid !== true) return { ok: false, reason: "bad_pin" };
+    requestDeletePin("Видалити фото товару?", async () => {
       const { error } = await db.from("inventory_items").update({ photo_url: null }).eq("id", itemId);
       if (error) {
         toast("Помилка: " + error.message, "error");

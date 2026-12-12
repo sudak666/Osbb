@@ -27,11 +27,9 @@ function readSkladCombined() {
     'src/sklad-app.js',
     'src/sklad-audit.ts',
     'src/sklad-audit-controller.js',
-    'src/sklad-auth-controller.ts',
-    'src/sklad-auth.ts',
     'src/sklad-client-state.ts',
     'src/sklad-data-controller.js',
-    'src/sklad-delete-pin-controller.ts',
+    'src/sklad-delete-confirm-controller.ts',
     'src/sklad-modal-controller.ts',
     'src/sklad-item-menu-controller.js',
     'src/sklad-item-crud-controller.js',
@@ -46,7 +44,6 @@ function readSkladCombined() {
     'src/sklad-pricing.ts',
     'src/sklad-suppliers.ts',
     'src/sklad-supplier-controller.js',
-    'src/auth-session.ts',
     'src/app-security.js',
     'src/app-security.ts',
   ].map(file => readFileSync(file, 'utf8')).join('\n') + SHARED_JS_CSS;
@@ -59,7 +56,6 @@ function readOsbbCombined() {
     'osbb/styles.css',
     'src/osbb-app.js',
     'src/app-security.ts',
-    'src/auth-session.ts',
     'src/shell-state.ts',
     'src/osbb-attendance.ts',
     'src/osbb-attendance-controller.js',
@@ -72,15 +68,13 @@ function readOsbbCombined() {
     'src/osbb-garbage-controller.js',
     'src/osbb-runtime-controller.js',
     'src/osbb-lightbox-controller.ts',
-    'src/osbb-lock-controller.ts',
-    'src/osbb-pin-modal-controller.ts',
+    'src/osbb-confirm-modal-controller.ts',
     'src/osbb-photos.ts',
     'src/osbb-photo-controller.ts',
     'src/osbb-shifts.ts',
     'src/osbb-shift-settings-controller.js',
     'src/osbb-shift-calendar-controller.js',
     'src/osbb-staff.ts',
-    'src/osbb-staff-auth-controller.ts',
   ].map(file => readFileSync(file, 'utf8')).join('\n') + SHARED_JS_CSS;
 }
 
@@ -90,7 +84,6 @@ function readShellCombined() {
     'src/shell.ts',
     'src/shell-controller.ts',
     'src/shell-state.ts',
-    'src/auth-session.ts',
     'src/supabase-api.ts',
     'styles.css'
   ].map(file => readFileSync(file, 'utf8')).join('\n') + SHARED_JS_CSS;
@@ -98,17 +91,11 @@ function readShellCombined() {
 
 const checks = [
   ['osbb/index.html', './base.css', 'journal loads its own base reset (Tailwind removed)'],
-  ['shell', 'verify_lock_pin', 'shell PIN uses server RPC'],
   ['shell', "journal: 'osbb/index.html?embed=1'", 'shell loads journal iframe'],
   ['shell', "sklad: 'sklad/index.html?embed=1'", 'shell loads sklad iframe'],
   ['shell', 'navigator.serviceWorker.register', 'shell registers service worker'],
-  ['index.html', 'data-shell-lock aria-label="Заблокувати застосунок"', 'shell lock has an accessible name without a duplicate tooltip'],
-  ['styles.css', '.shell-lock-btn, .shell-more-lock { color: var(--md-sys-color-error, #b3261e); }', 'shell lock action keeps the error colour in rail and sheet'],
 
-  ['osbb/index.html', 'lockBusy', 'journal blocks concurrent PIN input'],
   ['osbb/index.html', 'id="journal-calendar-row" class="journal-action-row"', 'journal exposes contextual calendar controls'],
-  ['osbb/styles.css', '.journal-security-menu { position:relative; }', 'journal mobile security menu keeps a stable anchor'],
-  ['osbb/styles.css', '.journal-security-panel { top:calc(100% + 8px); left:50%; right:auto; width:calc(100vw - 32px); max-width:320px; min-width:0; transform:translateX(-50%); }', 'journal mobile security menu stays inside the viewport'],
   ['src/osbb-app.js', 'const editable = true;', 'attendance always renders the full-size editable calendar'],
   ['src/osbb-attendance-controller.js', "p_check_out:next.checkOut || '' });", 'attendance saves without staff PIN arguments'],
   ['sklad/supabase/027_remove_attendance_pin.sql', 'drop function if exists public.save_attendance_day(text, integer, text, text, text, text, text, uuid, text);', 'attendance migration removes the PIN-protected RPC signature'],
@@ -124,7 +111,6 @@ const checks = [
   ['styles.css', '.shell-bottom-item.md-state-layer::before { display: none; }', 'shell bottom nav press highlights only the rounded icon pill'],
   ['styles.css', "html.is-report-open body > *:not(#shell-report) { display: none !important; }", 'management report prints only the report page'],
   ['src/management-report.ts', "export const DEFAULT_REPORT_SECTIONS: readonly ReportSection[] = ['attendance', 'garbage', 'works', 'elevator'];", 'management report keeps warehouse off by default'],
-  ['src/shell-controller.ts', 'deps.onLock?.();', 'locking the shell closes overlays that show data'],
   ['src/shell.ts', "createModuleLoader({ document, host: framesHost, window })", 'shell shows the tower loader while a module iframe loads'],
   ['src/shell-controller.ts', 'if (module && store.isTabLoaded(module) && !frameReady[module]) deps.moduleLoader?.show(module);', 'module loader shows only for the active module still loading'],
   ['src/shell-loader.ts', "win.matchMedia?.('(prefers-reduced-motion: reduce)').matches", 'module loader respects reduced motion with a static final frame'],
@@ -152,7 +138,6 @@ const checks = [
   ['sklad/index.html', 'label for="issueDateI"', 'sklad date labels are explicitly associated'],
   ['scripts/copy-static-assets.mjs', "'shared/enhance-date.js'", 'build copies rounded custom date picker'],
   ['shared/enhance-date.js', "className = 'custom-date-panel'", 'custom date picker uses a rounded panel'],
-  ['osbb/index.html', 'aria-label="Профілі керування"', 'journal login exposes operator profiles instead of worker access management'],
   ['supabase/migrations/20260719001900_staff_login_settings.sql', "verify_result.role not in ('board', 'admin')", 'staff access settings require board or admin PIN'],
   ['supabase/migrations/20260719002000_allow_board_manage_staff_access.sql', "verify_result.role not in ('board', 'admin')", 'deployed databases receive board staff-access permissions'],
   ['osbb/index.html', "db.rpc('delete_photo'", 'journal deletes photos through RPC'],
@@ -162,7 +147,6 @@ const checks = [
   ['sklad/index.html', 'id="toast" role="status" aria-live="polite"', 'sklad toast exposes live status semantics'],
   ['src/sklad-app.js', "button.closest('details.item-more')?.removeAttribute('open')", 'sklad topbar menu closes after selecting an action'],
   ['src/sklad-app.js', "b.setAttribute('aria-pressed',String(active))", 'sklad movement category filters expose their selected state'],
-  ['index.html', 'id="lock-err" class="lock-error-text" role="alert" aria-live="assertive"', 'shell lock errors expose alert semantics'],
   ['sklad/supabase/040_daily_telegram_digest.sql', 'revoke all on function public.send_daily_digest(boolean) from public, anon, authenticated;', 'daily Telegram digest cannot be triggered with the public key'],
   ['sklad/supabase/044_digest_at_19.sql', "extract(hour from now() at time zone 'Europe/Kyiv') <> 19", 'daily Telegram digest follows Kyiv time across DST (19:00)'],
   ['sklad/supabase/044_digest_at_19.sql', "cron.schedule('osbb-daily-digest', '0 16,17 * * *'", 'daily Telegram digest cron covers 19:00 Kyiv in winter and summer'],
@@ -171,16 +155,22 @@ const checks = [
   ['index.html', 'data-shell-more aria-haspopup="dialog" aria-expanded="false" aria-controls="shell-more-sheet"', 'shell mobile secondary sections use an accessible sheet'],
   ['index.html', 'id="shell-more-sheet" class="shell-more-sheet" role="dialog" aria-modal="true"', 'shell more sheet is a modal dialog'],
   ['styles.css', '.shell-nav { display: none; }', 'shell mobile hides the rail in favour of the bottom navigation'],
-  ['shell', "doc.querySelectorAll<HTMLButtonElement>('[data-shell-lock]')", 'shell binds desktop and mobile lock actions'],
   ['index.html', 'data-shell-section="garbage"', 'shell navigation addresses journal sections directly'],
   ['index.html', 'data-shell-section="items"', 'shell navigation addresses warehouse sections directly'],
   ['index.html', 'data-shell-settings aria-haspopup="dialog" aria-expanded="false" aria-controls="shell-settings"', 'shell shows theme and PIN settings outside the journal header'],
-  ['index.html', '<input type="checkbox" role="switch" data-shell-pin>', 'shell exposes the PIN switch on every section'],
   ['src/shell-settings.ts', "win.addEventListener('storage', (event: StorageEvent) => {", 'shell settings stay in sync with the journal header'],
   ['src/osbb-app.js', "if (event.key === 'selected_theme' && event.newValue) changeTheme(event.newValue);", 'journal follows theme changes made in the shell'],
   ['shell', "if (active) button.setAttribute('aria-current', 'page');", 'shell section switch updates aria-current'],
   ['shell', "postMessage({ type: 'osbb:navigate', ...navigation }", 'shell drives module sections through postMessage'],
-  ['osbb/index.html', "if (EARLY_EMBEDDED_SHELL) document.documentElement.classList.add('in-shell');", 'journal hides its own navigation inside the shell'],
+  ['osbb/index.html', "if (isEmbeddedShellFrame()) document.documentElement.classList.add('in-shell');", 'journal hides its own navigation inside the shell'],
+  ['index.html', '<input type="checkbox" role="switch" data-shell-theme>', 'shell keeps the theme switch on every section'],
+  ['src/shell.ts', 'shellController.start();', 'shell opens without a PIN screen (owner decision, December 2026)'],
+  ['src/pin-free.ts', "export const PIN_FREE_ATTEMPT = '0000';", 'PIN-free RPC attempt value lives in one place'],
+  ['osbb/index.html', 'id="confirm-modal" class="confirm-modal-overlay"', 'journal destructive actions ask for confirmation instead of a PIN'],
+  ['sklad/index.html', 'id="delConfirmModal" data-delete-confirm-backdrop', 'sklad photo deletion asks for confirmation instead of a PIN'],
+  ['src/sklad-photo-controller.js', "requestDeletePin('Видалити фото товару?'", 'sklad photo delete goes through the confirm dialog'],
+  ['src/shell-dashboard-actions.ts', "rpc<boolean>('save_dashboard_garbage', {", 'dashboard garbage saves bins, time and worker in one RPC'],
+  ['src/shell-dashboard-actions.ts', "rpc<boolean>('save_attendance_day', {", 'dashboard edits attendance times through the atomic day RPC'],
   ['sklad/index.html', "document.documentElement.classList.add('in-shell')", 'warehouse hides its own navigation inside the shell'],
   ['osbb/index.html', 'id="desktop-tabs" class="journal-tabs" role="tablist" aria-label="Розділи журналу"', 'journal desktop tabs expose tablist semantics'],
   ['osbb/index.html', 'id="bottom-nav" role="tablist" aria-label="Мобільні розділи журналу"', 'journal mobile tabs expose tablist semantics'],
@@ -191,15 +181,7 @@ const checks = [
   ['sklad/index.html', 'class="ni active" data-page="items" aria-current="page"', 'sklad sidebar active page exposes aria-current'],
   ['sklad/index.html', 'class="bn-item active" data-page="items" aria-current="page"', 'sklad bottom nav active page exposes aria-current'],
   ['src/sklad-app.js', "n.setAttribute('aria-current','page')", 'sklad navigation updates aria-current'],
-  ['osbb/index.html', 'id="pin-err" role="alert" aria-live="assertive"', 'journal PIN errors expose alert semantics'],
-  ['osbb/index.html', 'data-pin-modal-cancel aria-label="Скасувати введення PIN"', 'journal PIN cancel has accessible label'],
-  ['sklad/index.html', 'id="authErr" role="alert" aria-live="assertive"', 'sklad auth errors expose alert semantics'],
-  ['sklad/index.html', 'id="delPinErr" role="alert" aria-live="assertive"', 'sklad delete PIN errors expose alert semantics'],
-  ['sklad/index.html', 'data-auth-pin-key="DEL" aria-label="Видалити цифру PIN"', 'sklad auth PIN delete has accessible label'],
-  ['sklad/index.html', 'data-delete-pin-key="DEL" aria-label="Видалити цифру PIN"', 'sklad delete PIN delete has accessible label'],
 
-  ['src/sklad-photo-controller.js', "requestDeletePin('PIN для видалення фото'", 'sklad photo delete asks for PIN'],
-  ['src/sklad-auth.js', "db.rpc('verify_pin'", 'sklad verifies login PIN via RPC'],
   ['src/sklad-app.js', 'deleteLightboxPhoto', 'sklad lightbox has delete handler'],
   ['sklad/index.html', "scopePath.startsWith('/Osbb/sklad/')", 'sklad SW cleanup is scoped'],
   ['sklad/supabase/029_idempotent_stock_movements.sql', "'🆕 Новий товар: '", 'sklad notifies on new item via DB trigger'],
@@ -491,7 +473,7 @@ for (const file of ['index.html', 'osbb/index.html', 'sklad/index.html']) {
 {
   const label = 'shell journal and sklad consume Material token aliases';
   const surfaces = [
-    ['shell', readShellCombined(), ['--md-sys-color-scrim', '--md-sys-color-surface-container-high', '--md-sys-motion-duration-short2']],
+    ['shell', readShellCombined(), ['--md-sys-color-scrim', '--md-sys-color-surface-container-high']],
     ['journal', readOsbbCombined(), ['--md-sys-color-background', '--md-sys-color-surface', '--md-sys-elevation-level2']],
     ['sklad', readSkladCombined(), ['--md-sys-color-primary', '--md-sys-shape-corner-extra-large', '--md-sys-motion-duration-short4']],
   ];
@@ -510,7 +492,6 @@ for (const file of ['index.html', 'osbb/index.html', 'sklad/index.html']) {
   const label = 'shell and journal primary controls use Material state layers';
   const required = [
     ['index.html', 'class="shell-nav-item md-state-layer" data-shell-section="home"'],
-    ['index.html', 'class="pin-btn md-state-layer"'],
     ['osbb/index.html', 'class="journal-theme-toggle md-state-layer"'],
     ['osbb/index.html', 'class="journal-action-btn journal-action-btn-danger md-state-layer"'],
     ['osbb/index.html', 'class="tab-btn md-state-layer active'],
@@ -584,108 +565,26 @@ for (const file of ['index.html', 'osbb/index.html', 'sklad/index.html']) {
   }
 }
 
-// Shell PIN sessions should not live forever in sessionStorage. The shell now
-// records when auth was granted, validates the timestamp before unlock, and
-// clears both keys when the session is stale or explicitly locked.
+// PIN прибрано (грудень 2026, рішення власника): у shell немає екрана блокування,
+// таймера автоблокування й обміну PIN з модулями.
 {
-  const text = readShellCombined();
-  const label = 'shell auth session has TTL';
-  const required = [
-    'AUTH_TTL_MS = 12 * 60 * 60 * 1000',
-    "storage.setItem(AUTH_AT_KEY, String(now))",
-    'function isAuthSessionValid',
-    'now - authAt >= AUTH_TTL_MS',
-    'clearAuthSession();',
-    'const EARLY_AUTH_TTL_MS = 12 * 60 * 60 * 1000',
-    'const earlyAuthFresh = earlyAuthAt && Date.now() - earlyAuthAt < EARLY_AUTH_TTL_MS',
-    'if (isAuthSessionValid()) {',
-    "frame.contentDocument?.getElementById('app-lock-screen')",
-    "? { type: 'osbb:shell-unlocked', mainPin: mainPinCache }",
-    "postMessage({ type: 'osbb:shell-locked' }",
-    "event.data?.type === 'osbb:request-shell-pin'",
-  ];
+  const text = readShellCombined() + '\n' + readOsbbCombined() + '\n' + readSkladCombined();
+  const label = 'app has no PIN lock screens or shell PIN messaging';
   const forbidden = [
-    'function setAuthSession() {\n        setAuthSession();',
-    'function clearAuthSession() {\n        clearAuthSession();',
+    'id="app-lock-screen"', 'id="authScreen"', 'id="staff-login-modal"', 'id="pin-modal"',
+    'verify_lock_pin', 'osbb:shell-unlocked', 'osbb:request-shell-pin', 'IDLE_LOCK_MS', 'data-shell-pin', 'data-security-pin',
   ];
-  const missing = required.filter(needle => !text.includes(needle));
-  const hasForbidden = forbidden.some(needle => text.includes(needle));
-  if (missing.length || hasForbidden) {
+  const present = forbidden.filter(needle => text.includes(needle));
+  if (present.length) {
     failed += 1;
-    console.error(`not ok - ${label}${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`);
+    console.error(`not ok - ${label} (found: ${present.join(', ')})`);
   } else {
     passed += 1;
     console.log(`ok - ${label}`);
   }
 }
 
-// Embedded Journal reuses the PIN just verified by the shell in memory, so a
-// restored operator profile does not immediately ask for the same PIN again.
-{
-  const text = readShellCombined() + '\n' + readFileSync('osbb/index.html', 'utf8') + '\n' + readFileSync('src/osbb-app.js', 'utf8');
-  const label = 'shell shares the main PIN with Journal only in runtime memory';
-  const required = [
-    "frame.id === 'frame-journal'",
-    "mainPin: mainPinCache",
-    "new CustomEvent('osbb:shell-pin'",
-    "type: 'osbb:request-shell-pin'",
-    "let shellPinCache = /^\\d{4}$/.test(window.__osbbShellPin || '')",
-    "staffPinCache = shellPinCache",
-    "shellPinCache = null",
-  ];
-  const forbidden = [
-    "sessionStorage.setItem('pin'",
-    'sessionStorage.setItem("pin"',
-  ];
-  const missing = required.filter(needle => !text.includes(needle));
-  const hasForbidden = forbidden.some(needle => text.includes(needle));
-  if (missing.length || hasForbidden) {
-    failed += 1;
-    console.error(`not ok - ${label} (missing: ${missing.join(', ')}; persisted PIN: ${hasForbidden})`);
-  } else {
-    passed += 1;
-    console.log(`ok - ${label}`);
-  }
-}
 
-// Вбудовані модулі покладаються на PIN shell-оболонки, а при прямому відкритті
-// й далі самостійно перевіряють TTL. Це запобігає повторному PIN після idle-lock.
-for (const file of ['osbb/index.html', 'sklad/index.html']) {
-  const text = file === 'sklad/index.html'
-    ? readSkladCombined()
-    : readOsbbCombined();
-  const label = `${file} auth session respects TTL`;
-  const required = [
-    'AUTH_TTL_MS = 12 * 60 * 60 * 1000',
-    'function setAuthSession',
-    'function clearAuthSession',
-    'function isAuthSessionValid',
-    'auth_at',
-    'Date.now()',
-    'const EARLY_AUTH_TTL_MS = 12 * 60 * 60 * 1000',
-    'const earlyAuthFresh = earlyAuthAt && Date.now() - earlyAuthAt < EARLY_AUTH_TTL_MS',
-    'function isEmbeddedShellFrame',
-    "window.parent.document.getElementById('shell-main')",
-    "|| (sessionStorage.getItem('auth') === 'ok' && earlyAuthFresh)",
-    '|| isAuthSessionValid())',
-    "'osbb:shell-unlocked'",
-  ];
-  const forbidden = [
-    'function setAuthSession() {\n        setAuthSession();',
-    'function setAuthSession(){\n  setAuthSession();',
-    "if (sessionStorage.getItem('auth') === 'ok') {\n        const lockScreen",
-    "if(sessionStorage.getItem('auth')==='ok')",
-  ];
-  const missing = required.filter(needle => !text.includes(needle));
-  const hasForbidden = forbidden.some(needle => text.includes(needle));
-  if (missing.length || hasForbidden) {
-    failed += 1;
-    console.error(`not ok - ${label}${missing.length ? ` (missing: ${missing.join(', ')})` : ''}`);
-  } else {
-    passed += 1;
-    console.log(`ok - ${label}`);
-  }
-}
 
 
 // OSBB static controls should also avoid inline event attributes. Dynamic rows still
@@ -702,8 +601,6 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
   ];
   const required = [
     'function bindOsbbStaticControls',
-    'data-lock-digit="0"',
-    'data-pin-modal-digit="0"',
     'data-osbb-tab="garbage"',
     'data-calendar-select',
     'data-theme-toggle',
@@ -754,15 +651,14 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
   }
 }
 
-// OSBB PIN confirmation modal and lightbox should expose dialog semantics and
+// OSBB confirmation dialog and lightbox should expose dialog semantics and
 // move focus into the active overlay when opened.
 {
   const text = readOsbbCombined();
   const label = 'journal overlays expose accessible dialog semantics';
   const required = [
-    'role="dialog" aria-modal="true" aria-labelledby="pin-modal-title" tabindex="-1"',
+    'role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title"',
     'data-lightbox-backdrop role="dialog" aria-modal="true" aria-label="Перегляд фото" tabindex="-1"',
-    'const focusDialog = (): void =>',
     'function handleKeydown(event: KeyboardEvent)',
     'let focusReturn: Element | null = null',
     'let focusReturn: Element | null = null',
@@ -1348,38 +1244,6 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
   }
 }
 
-// The PIN-modal icon circles should use class-based markup instead of repeated inline style strings.
-{
-  const text = readOsbbCombined();
-  const label = 'osbb PIN-modal icons use class-based markup';
-  const required = [
-    '.pin-modal-icon-wrap { display:inline-flex; width:40px; height:40px; border-radius:var(--md-sys-shape-corner-full,999px); align-items:center; justify-content:center; }',
-    '.pin-modal-icon-wrap.is-indigo { background:var(--md-sys-color-secondary-container); color:var(--md-sys-color-on-secondary-container); }',
-    '.pin-modal-icon-wrap.is-red { background:var(--md-sys-color-error-container); color:var(--md-sys-color-on-error-container); }',
-    '.pin-modal-icon-wrap.is-green { background:var(--md-sys-color-primary-container); color:var(--md-sys-color-on-primary-container); }',
-    '.pin-modal-icon-wrap.is-green-soft { background:var(--md-sys-color-primary-container); color:var(--md-sys-color-on-primary-container); }',
-    'class="pin-modal-icon-wrap is-indigo"',
-    'class="pin-modal-icon-wrap is-red"',
-    'class="pin-modal-icon-wrap is-green"',
-    'class="pin-modal-icon-wrap is-green-soft"',
-  ];
-  const forbidden = [
-    "style=\"width:20px;height:20px;border-radius:50%;border:2px solid ${row.tasks?.[t.id]?",
-    'style="display:inline-flex;width:40px;height:40px;border-radius:50%;background:rgba(129,140,248,0.2);',
-    'style="display:inline-flex;width:40px;height:40px;border-radius:50%;background:rgba(239,68,68,0.2);',
-    'style="display:inline-flex;width:40px;height:40px;border-radius:50%;background:rgba(52,199,89,0.2);',
-    'style="display:inline-flex;width:40px;height:40px;border-radius:50%;background:rgba(52,199,89,0.15);',
-  ];
-  const missing = required.filter(needle => !text.includes(needle));
-  const present = forbidden.filter(needle => text.includes(needle));
-  if (missing.length || present.length) {
-    failed += 1;
-    console.error(`not ok - ${label} (missing: ${missing.join(', ')}; leftover: ${present.join(', ')})`);
-  } else {
-    passed += 1;
-    console.log(`ok - ${label}`);
-  }
-}
 
 // Icon-only Sklad log/receipt/category-filter/delete buttons must expose an
 // aria-label since their only visible content is a Material Symbols icon.
@@ -1458,21 +1322,21 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
   }
 }
 
-// delPinModal must close through the shared closeModal() helper (which
+// delConfirmModal must close through the shared closeModal() helper (which
 // restores focus to the opener) on every path, not via a direct
 // classList.remove('open') that bypasses focus restoration; and the
 // sklad lightbox (which has its own bespoke open/close, not the shared
 // modal-bg pattern) must still be covered by the Tab focus trap.
 {
   const text = readSkladCombined();
-  const label = 'sklad delPinModal always closes via closeModal(); lightbox is Tab-trapped';
+  const label = 'sklad delConfirmModal always closes via closeModal(); lightbox is Tab-trapped';
   const required = [
-    "deps.closeModal('delPinModal');",
+    "deps.closeModal('delConfirmModal');",
     "if (lightbox?.classList.contains('open')) openModals.push(lightbox);",
     'modal.matches(\'[role="dialog"]\') ? modal : modal.querySelector<HTMLElement>(\'[role="dialog"]\')',
   ];
   const forbidden = [
-    "document.getElementById('delPinModal').classList.remove('open');",
+    "document.getElementById('delConfirmModal').classList.remove('open');",
   ];
   const missing = required.filter(needle => !text.includes(needle));
   const present = forbidden.filter(needle => text.includes(needle));
@@ -1613,7 +1477,7 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
   }
 }
 
-// Delete, delete-log, delete-PIN and audit confirmation modals should use
+// Delete, delete-log, delete-photo and audit confirmation modals should use
 // reusable class-based confirmation shells.
 {
   const text = readSkladCombined();
@@ -1624,23 +1488,17 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
     'class="confirm-target"',
     'class="confirm-copy"',
     'class="confirm-actions"',
-    'class="modal delete-pin-modal"',
-    'id="delPinTitle" class="delete-pin-title"',
-    'class="delete-pin-subtitle"',
-    'id="delPinErr" role="alert" aria-live="assertive" class="delete-pin-error"',
     'class="modal audit-confirm-modal"',
     'class="audit-confirm-title"',
     'id="auditSummary" class="audit-summary-box"',
     'class="audit-confirm-actions"',
     '.confirm-modal{width:380px;',
-    '.delete-pin-modal{width:320px;',
     '.audit-confirm-modal{width:420px;',
   ];
   const missing = required.filter(needle => !text.includes(needle));
-  const duplicatedSix = text.includes('data-delete-pin-key="6">6</button>\n      <button type="button" class="pin-key" data-delete-pin-key="6"');
-  if (missing.length || duplicatedSix) {
+  if (missing.length) {
     failed += 1;
-    console.error(`not ok - ${label}${missing.length ? ` (missing: ${missing.join(', ')})` : ''}${duplicatedSix ? ' (duplicate PIN key 6)' : ''}`);
+    console.error(`not ok - ${label} (missing: ${missing.join(', ')})`);
   } else {
     passed += 1;
     console.log(`ok - ${label}`);
@@ -1922,16 +1780,7 @@ for (const file of ['osbb/index.html', 'sklad/index.html']) {
     '.journal-metric-label {',
     'class="journal-metric-value" id="g-total-month"',
     'Баків без пластику й скла',
-    '.lock-screen { position:fixed;',
-    'class="lock-screen"',
-    'class="pin-keypad"',
     'class="ios-toast"',
-    'class="pin-modal-overlay"',
-    'class="pin-key-action pin-key-cancel"',
-    '.pin-modal-icon-wrap.is-red {',
-    'class="pin-modal-icon-wrap is-indigo"',
-    'class="pin-modal-icon-wrap is-green"',
-    'class="pin-modal-icon-wrap is-green-soft"',
     'class="toast-icon-badge"',
     '.status-label { display:inline-flex;',
     'class="status-label"',
@@ -2320,7 +2169,6 @@ for (const file of ['index.html', 'osbb/index.html']) {
   ];
   const required = [
     'function bindSkladStaticControls',
-    'data-auth-pin-key="0"',
     'data-sklad-action="refresh"',
     'id="st-available"',
     'data-category-filter="Прибирання"',
@@ -2471,7 +2319,7 @@ ${sharedSelectText}`;
   const required = [
     'data-modal-backdrop="qModal"',
     'data-modal-close="photoModal"',
-    'data-delete-pin-key="DEL"',
+    'data-delete-confirm-ok',
     'data-photo-file',
     'data-sklad-action="quick-issue-submit"',
     'data-sklad-action="manual-price-save"',
@@ -2503,12 +2351,12 @@ ${sharedSelectText}`;
     'focusReturn',
     "openModal('qModal')",
     "openModal('photoModal')",
-    "deps.openModal('delPinModal')",
+    "deps.openModal('delConfirmModal')",
   ];
   const forbidden = [
     "document.getElementById('qModal').classList.add('open')",
     "document.getElementById('photoModal').classList.add('open')",
-    "document.getElementById('delPinModal').classList.add('open')",
+    "document.getElementById('delConfirmModal').classList.add('open')",
   ];
   const missing = required.filter(needle => !text.includes(needle));
   const hasForbidden = forbidden.some(needle => text.includes(needle));
@@ -2760,12 +2608,12 @@ ${sharedSelectText}`;
 
 // The production shell must have a plain-JavaScript runtime fallback because
 // GitHub Pages may briefly serve repository-root files before/without the
-// Actions-built dist artifact. If index.html points at raw .ts, PIN buttons do
+// Actions-built dist artifact. If index.html points at raw .ts, shell buttons do
 // not get bound in browsers.
 {
   const label = 'shell uses browser-runnable JavaScript runtime fallback';
   const index = readFileSync('index.html', 'utf8');
-  const requiredFiles = ['src/shell.js', 'src/shell-controller.js', 'src/auth-session.js', 'src/shell-state.js', 'src/supabase-api.js'];
+  const requiredFiles = ['src/shell.js', 'src/shell-controller.js', 'src/shell-state.js', 'src/supabase-api.js'];
   const missing = [];
   if (!index.includes('src="src/shell.js"')) missing.push('index.html:src/shell.js');
   if (index.includes('src="/src/shell.ts"') || index.includes('src="src/shell.ts"')) missing.push('index.html:raw TypeScript module');
@@ -3156,14 +3004,12 @@ ${sharedSelectText}`;
     'id="section-shifts"',
     'function shiftLoadMonth()',
     'function requestTab(tab)',
-    "showPinModal('PIN розділу «Зміни»','Введіть окремий PIN для доступу'",
     "function appendIndicators(container: HTMLElement, person: ShiftPerson, values: unknown)",
     "[Array.isArray(values) && (values as string[]).includes('night_half2'), 'is-half']",
     '.shift-dot.is-half {',
     "db.from('work_shifts').select('*').eq('month_key', monthKey)",
     "db.rpc('save_work_shift_day_v2'",
     "db.rpc('update_work_shift_names_v2'",
-    "'verify_work_shifts_pin'",
     "db.rpc('reset_work_shifts_month'",
     "table:'work_shifts'",
     "addEventListener('keydown', shiftTrapEditorFocus)",
@@ -3339,30 +3185,6 @@ ${sharedSelectText}`;
   }
 }
 
-// PIN-підтвердження журналу використовує M3 dialog на desktop і modal bottom
-// sheet на mobile; індикатор PIN керується класом, а не hardcoded кольором JS.
-{
-  const text = readOsbbCombined();
-  const label = 'journal PIN confirmation uses Material 3 dialog and bottom sheet';
-  const required = [
-    '.pin-modal-dialog { background:var(--md-sys-color-surface-container-high',
-    '.pin-modal-dialog .pin-mb-btn { background:var(--md-sys-color-surface-container-highest',
-    '.pin-modal-dialog .pin-dot.is-entered { background:var(--md-sys-color-primary',
-    '.pin-modal-overlay { align-items:flex-end; }',
-    '.pin-modal-dialog::before { content:',
-    "element('pin-d' + i)?.classList.toggle('is-entered', i < buffer.length)",
-    'data-pin-modal-delete',
-    'stroke="currentColor"',
-  ];
-  const missing = required.filter(needle => !text.includes(needle));
-  if (missing.length) {
-    failed += 1;
-    console.error(`not ok - ${label} (missing: ${missing.join(', ')})`);
-  } else {
-    passed += 1;
-    console.log(`ok - ${label}`);
-  }
-}
 
 // Поля журналу та спільний custom select використовують ті самі M3 field
 // tokens, що й Склад: 56px, outlined focus і tonal selected option.

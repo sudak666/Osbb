@@ -43,15 +43,12 @@ class FakeDocument {
     const elements = [...this.elements.values()];
     if (selector === '.shell-tab-btn') return elements.filter((el) => el.classList.contains('shell-tab-btn'));
     if (selector === '#shell-frames iframe') return elements.filter((el) => el.id.startsWith('frame-'));
-    if (selector === '[data-lock-digit]') return elements.filter((el) => el.dataset.lockDigit !== undefined);
     if (selector === '[data-shell-tab]') return elements.filter((el) => el.dataset.shellTab !== undefined);
     if (selector === '[data-shell-section]') return elements.filter((el) => el.dataset.shellSection !== undefined);
     if (selector === '[data-shell-more]') return elements.filter((el) => el.dataset.shellMore !== undefined);
     return [];
   }
   querySelector(selector) {
-    if (selector === '[data-lock-delete]') return [...this.elements.values()].find((el) => el.dataset.lockDelete !== undefined) ?? null;
-    if (selector === '[data-shell-lock]') return [...this.elements.values()].find((el) => el.dataset.shellLock !== undefined) ?? null;
     return null;
   }
 }
@@ -69,10 +66,6 @@ function memoryStorage(initial = {}) {
 function makeShellDom() {
   const doc = new FakeDocument();
   doc.add(new FakeElement('shell-main'));
-  doc.add(new FakeElement('app-lock-screen'));
-  doc.add(new FakeElement('lock-err'));
-  doc.add(new FakeElement('lock-dots-container'));
-  for (let i = 0; i < 4; i++) doc.add(new FakeElement(`lock-d${i}`));
   doc.add(new FakeElement('shell-home'));
   for (const section of ['home', 'garbage', 'tabel', 'items', 'log']) {
     doc.add(new FakeElement(`nav-${section}`)).dataset.shellSection = section;
@@ -83,24 +76,16 @@ function makeShellDom() {
   return doc;
 }
 
-function makeController({ rpcResult = true } = {}) {
-  const calls = { rpc: [], timers: [], cleared: [] };
+function makeController() {
   const doc = makeShellDom();
   const win = {
     location: { origin: 'https://example.test' },
     addEventListener() {},
-    setTimeout(handler, timeout) { calls.timers.push({ handler, timeout }); return calls.timers.length; },
-    clearTimeout(id) { calls.cleared.push(id); },
+    setTimeout() { return 1; },
+    clearTimeout() {},
   };
-  const controller = createShellController({
-    document: doc,
-    window: win,
-    navigator: {},
-    rpc: async (fn, params) => { calls.rpc.push({ fn, params }); return rpcResult; },
-    setTimeout: win.setTimeout.bind(win),
-    clearTimeout: win.clearTimeout.bind(win),
-  });
-  return { controller, doc, calls };
+  const controller = createShellController({ document: doc, window: win });
+  return { controller, doc };
 }
 
 test('ShellController opens module sections with lazy iframe loading and nav state', () => {
@@ -218,73 +203,16 @@ test('ShellController ignores unknown tab and section payloads', () => {
   assert.equal(doc.getElementById('frame-sklad').src, '');
 });
 
-test('ShellController verifies a complete PIN through Supabase RPC and unlocks shell on success', async () => {
+test('ShellController starts straight on «Головна» without a PIN screen', () => {
   globalThis.sessionStorage = memoryStorage();
-  const { controller, doc, calls } = makeController({ rpcResult: true });
+  const { controller, doc } = makeController();
 
-  for (const digit of ['1', '2', '3', '4']) await controller.lockPress(digit);
+  controller.start();
 
-  assert.deepEqual(calls.rpc, [{ fn: 'verify_lock_pin', params: { attempt: '1234' } }]);
-  assert.equal(globalThis.sessionStorage.getItem('auth'), 'ok');
-  assert.equal(doc.getElementById('app-lock-screen').style.display, 'none');
   assert.equal(doc.getElementById('shell-main').style.display, 'flex');
-  // Після входу відкривається «Головна»; модулі вантажаться лише на вимогу.
+  // Модулі вантажаться лише на вимогу.
   assert.equal(doc.getElementById('shell-home').hidden, false);
   assert.equal(doc.getElementById('frame-journal').src, '');
-});
-
-test('ShellController notifies embedded modules after unlock', () => {
-  globalThis.sessionStorage = memoryStorage({ auth: 'ok', auth_at: String(Date.now()) });
-  const { controller, doc } = makeController();
-  const messages = [];
-  const embeddedLocks = [];
-  for (const id of ['frame-journal', 'frame-sklad']) {
-    const frame = doc.getElementById(id);
-    const embeddedLock = new FakeElement(id === 'frame-sklad' ? 'authScreen' : 'app-lock-screen');
-    embeddedLocks.push(embeddedLock);
-    frame.contentDocument = {
-      getElementById(targetId) { return targetId === embeddedLock.id ? embeddedLock : null; },
-    };
-    frame.contentWindow = {
-      postMessage(message, origin) { messages.push({ id, message, origin }); },
-    };
-  }
-
-  controller.unlockShell('3535');
-
-  assert.equal(messages.length, 2);
-  assert.equal(embeddedLocks.every(lock => lock.style.display === 'none'), true);
-  assert.deepEqual(messages[0], {
-    id: 'frame-journal',
-    message: { type: 'osbb:shell-unlocked', mainPin: '3535' },
-    origin: 'https://example.test',
-  });
-});
-
-test('ShellController records failed PIN attempts, shakes dots, and clears visible error after lockout', async () => {
-  globalThis.sessionStorage = memoryStorage();
-  const { controller, doc, calls } = makeController({ rpcResult: false });
-
-  for (const digit of ['9', '9', '9', '9']) await controller.lockPress(digit);
-
-  assert.equal(doc.getElementById('lock-err').textContent, 'Невірний PIN, спробуйте ще');
-  assert.equal(doc.getElementById('lock-dots-container').classList.contains('shake'), true);
-  assert.equal(calls.timers.some((timer) => timer.timeout === 350), true);
-  assert.equal(calls.timers.some((timer) => timer.timeout === 500), true);
-
-  calls.timers.find((timer) => timer.timeout === 500).handler();
-  assert.equal(doc.getElementById('lock-err').textContent, '');
-});
-
-test('ShellController lockShellNow clears auth and restores lock screen state', () => {
-  globalThis.sessionStorage = memoryStorage({ auth: 'ok', auth_at: '12345' });
-  const { controller, doc } = makeController();
-
-  controller.lockShellNow();
-
-  assert.deepEqual(globalThis.sessionStorage.dump(), {});
-  assert.equal(doc.getElementById('shell-main').style.display, 'none');
-  assert.equal(doc.getElementById('app-lock-screen').style.display, 'flex');
 });
 
 test('ShellController shows the module loader only while the active module iframe loads', () => {
@@ -293,7 +221,7 @@ test('ShellController shows the module loader only while the active module ifram
   const doc = makeShellDom();
   const win = { location: { origin: 'https://example.test' }, addEventListener() {}, setTimeout() { return 1; }, clearTimeout() {} };
   const controller = createShellController({
-    document: doc, window: win, navigator: {}, rpc: async () => true,
+    document: doc, window: win,
     moduleLoader: { show: (module) => calls.push(['show', module]), hide: (finished) => calls.push(['hide', finished]) },
   });
   const journal = doc.getElementById('frame-journal');

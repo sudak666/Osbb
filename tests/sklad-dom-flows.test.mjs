@@ -15,16 +15,13 @@ const skladHtml = normalizeNewlines(readFileSync(new URL('../sklad/index.html', 
 const skladApp = normalizeNewlines(readFileSync(new URL('../src/sklad-app.js', import.meta.url), 'utf8'));
 const skladAuditController = normalizeNewlines(readFileSync(new URL('../src/sklad-audit-controller.js', import.meta.url), 'utf8'));
 const skladClientState = normalizeNewlines(readFileSync(new URL('../src/sklad-client-state.js', import.meta.url), 'utf8'));
-const skladAuth = normalizeNewlines(readFileSync(new URL('../src/sklad-auth.js', import.meta.url), 'utf8'));
-const skladAuthController = normalizeNewlines(readFileSync(new URL('../src/sklad-auth-controller.js', import.meta.url), 'utf8'));
-const skladDeletePinController = normalizeNewlines(readFileSync(new URL('../src/sklad-delete-pin-controller.js', import.meta.url), 'utf8'));
+const skladDeleteConfirmController = normalizeNewlines(readRawFile(new URL('../src/sklad-delete-confirm-controller.ts', import.meta.url), 'utf8'));
 const skladDataController = normalizeNewlines(readFileSync(new URL('../src/sklad-data-controller.js', import.meta.url), 'utf8'));
 const skladItemCrudController = normalizeNewlines(readFileSync(new URL('../src/sklad-item-crud-controller.js', import.meta.url), 'utf8'));
 const skladMovementsController = normalizeNewlines(readFileSync(new URL('../src/sklad-movements-controller.js', import.meta.url), 'utf8'));
 const osbbHtml = normalizeNewlines(readFileSync(new URL('../osbb/index.html', import.meta.url), 'utf8'));
 const osbbApp = normalizeNewlines(readFileSync(new URL('../src/osbb-app.js', import.meta.url), 'utf8'));
-const osbbStaffAuthController = normalizeNewlines(readFileSync(new URL('../src/osbb-staff-auth-controller.js', import.meta.url), 'utf8'));
-const osbbPinModalController = normalizeNewlines(readFileSync(new URL('../src/osbb-pin-modal-controller.js', import.meta.url), 'utf8'));
+const osbbConfirmModalController = normalizeNewlines(readRawFile(new URL('../src/osbb-confirm-modal-controller.ts', import.meta.url), 'utf8'));
 
 function assertIncludes(source, snippet, message) {
   assert.notEqual(source.indexOf(snippet), -1, message);
@@ -58,13 +55,9 @@ test('Sklad audit flow keeps dynamic controls delegated from the list container'
   assertIncludes(skladApp, 'onAuditInput(Number(input.dataset.itemId),input.value);', 'audit input must route through parser boundary');
 });
 
-test('Sklad PIN flow keeps server verification and guarded keypad binding', () => {
-  assertIncludes(skladAuth, "db.rpc('verify_pin', { attempt })", 'Sklad PIN check must use server RPC');
-  assertIncludes(skladHtml, '<script type="module" src="../src/sklad-auth.js"></script>', 'typed Sklad auth runtime must be loaded');
-  assert.match(skladAuthController, /doc\.querySelectorAll(<[^>]+>)?\('\[data-auth-pin-key\]'\)\.forEach/u, 'runtime PIN keypad binding is missing');
-  assertIncludes(skladAuthController, 'if (busy) return;', 'PIN keypad must guard concurrent input');
-  assertIncludes(skladDeletePinController, 'const nextBuffer = applyPinKey(buffer, key);', 'runtime delete PIN must use the shared keypad boundary');
-  assertIncludes(skladDeletePinController, 'if (!isPinComplete(buffer)) return;', 'runtime delete PIN must verify complete input');
+test('Sklad opens without a PIN screen (owner decision, December 2026)', () => {
+  assert.doesNotMatch(skladHtml, /id="authScreen"|data-auth-pin-key|sklad-auth\.js|data-delete-pin-key/u);
+  assert.doesNotMatch(skladApp, /isAuthSessionValid|authScreen/u);
 });
 
 test('Sklad date fields use the rounded custom date picker instead of the native popup', () => {
@@ -108,14 +101,13 @@ test('Sklad delete RPC flow handles returned and thrown transport errors', () =>
   assertIncludes(skladItemCrudController, "runDeleteRpc('delete_inventory_item'", 'item deletion must use the guarded RPC wrapper');
 });
 
-test('Sklad delete PIN flow blocks concurrent actions and catches handler failures', () => {
-  assertIncludes(skladDeletePinController, 'let busy = false;', 'delete PIN flow needs a busy state');
-  assertIncludes(skladDeletePinController, 'if (busy) return;', 'delete PIN keypad must block concurrent actions');
-  assertIncludes(skladDeletePinController, 'busy = true;', 'delete PIN action must enter busy state');
-  assertIncludes(skladDeletePinController, "warn('delete PIN action failed', caught);", 'delete PIN action failures must be handled');
-  assertIncludes(skladDeletePinController, 'finally { busy = false; }', 'delete PIN action must always leave busy state');
-  assertIncludes(skladDeletePinController, 'if (action !== pendingAction) return;', 'stale delete results must not update a newer modal');
-  assertIncludes(skladApp, 'createSkladDeletePinController({', 'Sklad runtime must use the extracted delete PIN controller');
+test('Sklad delete flow blocks concurrent actions and catches handler failures', () => {
+  assertIncludes(skladDeleteConfirmController, 'let busy = false;', 'delete flow needs a busy state');
+  assertIncludes(skladDeleteConfirmController, 'if (busy) return false;', 'delete flow must block concurrent actions');
+  assertIncludes(skladDeleteConfirmController, "warn('delete action failed', caught);", 'delete action failures must be handled');
+  assertIncludes(skladDeleteConfirmController, 'finally { busy = false; }', 'delete action must always leave busy state');
+  assertIncludes(skladApp, 'createSkladDeleteConfirmController({', 'Sklad runtime must use the delete confirm controller');
+  assert.match(skladHtml, /id="delConfirmModal"/u);
 });
 
 
@@ -158,26 +150,15 @@ test('OSBB has no request UI: Jira tab and local dispatcher are removed', () => 
   assert.doesNotMatch(osbbApp, /createOsbbDispatcherController|db\.from\('dispatcher'\)|jira-issues|myTicketsInitTab/u);
 });
 
-test('OSBB staff login flow validates staff list and PIN RPC responses', () => {
-  assert.match(osbbHtml, /id="staff-login-modal"/u);
-  assert.match(osbbHtml, /data-staff-pin-digit="1"/u);
-  assert.match(osbbHtml, /data-staff-pin-delete/u);
-  assertIncludes(osbbApp, "db.rpc('list_osbb_staff', {})", 'staff list must load through RPC');
-  assertIncludes(osbbApp, "db.rpc('verify_staff_pin', { p_staff_id: staffId, attempt })", 'staff PIN must verify on server');
-  assertIncludes(osbbStaffAuthController, 'list = parseStaffList(await deps.loadStaff());', 'staff list must pass parser boundary');
-  assertIncludes(osbbStaffAuthController, 'list = list.filter(deps.filterStaff)', 'staff login must filter non-operator profiles');
-  assertIncludes(osbbStaffAuthController, 'if (list.length === 1) select(list[0].id)', 'single operator profile must skip redundant selection');
-  assertIncludes(osbbStaffAuthController, '? parseStaffSession({', 'verified staff session must pass parser boundary');
-  assertIncludes(osbbApp, 'filterStaff: person => isDispatcherStaffSession', 'app must expose only management profiles');
+test('OSBB management session loads the single profile without a PIN', () => {
+  assert.doesNotMatch(osbbHtml, /id="staff-login-modal"|data-staff-pin-digit|id="app-lock-screen"/u);
+  assertIncludes(osbbApp, "rows = await db.rpc('list_osbb_staff', {});", 'staff list must load through RPC');
+  assertIncludes(osbbApp, "isDispatcherStaffSession(candidate)", 'app must pick only a management profile');
 });
 
-test('OSBB privileged action PIN modal keeps delegated keypad and server verification', () => {
-  assert.match(osbbHtml, /data-pin-modal-digit="1"/u);
-  assert.match(osbbHtml, /data-pin-modal-delete/u);
-  assert.match(osbbHtml, /data-pin-modal-cancel/u);
-  assertIncludes(osbbApp, "document.querySelectorAll('[data-pin-modal-digit]').forEach((button) => {", 'PIN modal keypad binding is missing');
-  assertIncludes(osbbApp, "verifyPin: (rpc, attempt) => db.rpc(rpc, { attempt })", 'PIN modal must verify on server');
-  assertIncludes(osbbApp, "addEventListener('keydown', pinModalController.handleKeydown)", 'PIN modal focus trap binding is missing');
-  assertIncludes(osbbPinModalController, "verifyRpc = options.verifyRpc || 'verify_reset_pin'", 'PIN modal must keep configurable verify RPC');
-  assertIncludes(osbbPinModalController, 'if (busy || !callback) return;', 'PIN modal must block concurrent verification');
+test('OSBB destructive actions use a confirm dialog instead of a PIN modal', () => {
+  assert.match(osbbHtml, /id="confirm-modal"/u);
+  assert.doesNotMatch(osbbHtml, /data-pin-modal-digit|id="pin-modal"/u);
+  assertIncludes(osbbApp, "confirmOverlay?.addEventListener('keydown', confirmModalController.handleKeydown);", 'confirm dialog focus trap binding is missing');
+  assertIncludes(osbbConfirmModalController, "requestFrame(() => element('confirm-modal-cancel')?.focus({ preventScroll: true }));", 'confirm dialog must focus the safe action');
 });

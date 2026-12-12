@@ -23,8 +23,9 @@ test('attendanceToday reports who is at work, who finished and who is not marked
 });
 
 test('garbageToday reads zero-padded day keys and month totals', () => {
-  const month = { '02': { time: '06:00', types: { bins: 9 } }, '15': { time: '06:10', types: { bins: 3 } }, '16': { types: { plastic: 1 } } };
-  assert.deepEqual(garbageToday(month, 15), { recorded: true, bins: 3, time: '06:10', monthDays: 3, monthBins: 12 });
+  const month = { '02': { time: '06:00', types: { bins: 9 } }, '15': { time: '06:10', worker: 'maksym', types: { bins: 3 } }, '16': { worker: 'хтось', types: { plastic: 1 } } };
+  assert.deepEqual(garbageToday(month, 15), { recorded: true, bins: 3, time: '06:10', worker: 'maksym', monthDays: 3, monthBins: 12 });
+  assert.equal(garbageToday(month, 16).worker, '', 'unknown worker keys are dropped');
   assert.equal(garbageToday(month, 3).recorded, false);
   assert.equal(garbageToday(month, 16).recorded, true);
 });
@@ -109,7 +110,37 @@ test('dashboard counts open tickets and puts unassigned tickets first', () => {
   assert.equal(rows[0].id, 'assigned-newer');
   assert.match(render([], 'done'), /Відкриті · 0/);
   assert.match(render(null), /Відкриті<\/span>/);
-  assert.match(render(null), /Відкрити заявки/);
+  assert.doesNotMatch(render(null), /Відкрити заявки|PIN/, 'tickets open without a PIN');
+  assert.match(render(null), /home-skel/, 'tickets show a skeleton while loading');
+  assert.match(renderDashboard(data, new Date(2026, 11, 1), undefined, { tickets: null, ticketsFailed: true, worksView: 'active' }), /data-tickets-retry/);
+});
+
+test('garbage card offers bins, removal time and who received it', () => {
+  const base = {
+    attendance: { state: 'loading' }, stock: { state: 'loading' }, works: { state: 'loading' }, elevator: { state: 'loading' },
+  };
+  const garbage = (value) => ({ ...base, garbage: { state: 'ok', value: { recorded: false, bins: 0, time: '', worker: '', monthDays: 0, monthBins: 0, ...value } } });
+  const actions = { tickets: [], worksView: 'done', lastGarbageWorker: 'oleksandr' };
+  const fresh = renderDashboard(garbage({}), new Date(2026, 11, 1), undefined, actions);
+  assert.match(fresh, /name="time"[^>]*data-time-mask/);
+  assert.match(fresh, /Хто приймав/);
+  assert.match(fresh, /value="oleksandr" checked/, 'the last worker is preselected for a new record');
+  assert.doesNotMatch(fresh, /data-garbage-cancel/);
+  const saved = renderDashboard(garbage({ recorded: true, bins: 4, time: '07:45', worker: 'serhiy' }), new Date(2026, 11, 1), undefined, actions);
+  assert.match(saved, /<strong>4<\/strong> баки о <time>07:45<\/time>, приймав Сергій Ш\./);
+  assert.match(saved, /value="serhiy" checked/);
+  assert.match(saved, /value="07:45"/);
+  assert.match(saved, /data-garbage-cancel/);
+});
+
+test('attendance rows always offer a time editor', () => {
+  const data = {
+    attendance: { state: 'ok', value: attendanceToday({ 1: { janitor: { checkIn: '06:00', checkOut: '10:30' } } }, 1) },
+    garbage: { state: 'loading' }, stock: { state: 'loading' }, works: { state: 'loading' }, elevator: { state: 'loading' },
+  };
+  const html = renderDashboard(data, new Date(2026, 11, 1), undefined, { tickets: [], worksView: 'active' });
+  for (const role of ['electrician', 'janitor', 'plumber']) assert.match(html, new RegExp(`data-attendance-edit="${role}"`));
+  assert.deepEqual(data.attendance.value[1].times, { checkIn: '06:00', breakStart: '', breakEnd: '', checkOut: '10:30' });
 });
 
 test('completed dashboard rows navigate by record ID even with identical descriptions', () => {

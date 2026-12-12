@@ -14,14 +14,13 @@ import {
   parseOptionalPrice as optionalPrice,
 } from './sklad-pricing.js';
 import { escapeHtml, safeExternalUrl } from './app-security.js';
-import { isAuthSessionValid } from './auth-session.js';
 import { SUPABASE_KEY, SUPABASE_URL } from './supabase-api.js';
 import { filterInventoryLogs, filterInventoryReceipts } from './sklad-movements.js';
 import { buildBalanceExportRows, buildInventoryExportRows, buildIssueExportRows, calculateInventoryValueSummary, sortLowStockItems, sortUnpricedItems, summarizeInventoryCategories } from './sklad-reporting.js';
 import { buildPurchaseExportRows, buildPurchaseList, hasMinimums, isLowStock, lowWithoutMinimum, purchaseListTotal, spendByMonth, usageByCategory } from './sklad-purchasing.js';
 import { createInventoryCollectionState, inventoryLogsFromResponse, inventoryUnitFromRpcResponse } from './sklad-state.js';
 import { PURCHASE_PRICE_RPC_UNAVAILABLE_KEY } from './sklad-client-state.js';
-import { createSkladDeletePinController } from './sklad-delete-pin-controller.js';
+import { createSkladDeleteConfirmController } from './sklad-delete-confirm-controller.js';
 import { createSkladModalController } from './sklad-modal-controller.js';
 import { createSkladDataController } from './sklad-data-controller.js';
 import { createSkladAuditController } from './sklad-audit-controller.js';
@@ -180,13 +179,13 @@ mobileLayoutQuery.addEventListener('change',()=>{
 });
 
 movementsController=createSkladMovementsController({db,document,getItems:()=>allItems,getLogs:()=>allLogs,getReceipts:()=>allReceipts,
-  openModal,closeModal,requestDeletePin:showDeletePinModal,toast,loadItems,loadLogs,loadReceipts,optionalPrice,syncSupplierTags,
+  openModal,closeModal,requestDeletePin:runConfirmedDelete,toast,loadItems,loadLogs,loadReceipts,optionalPrice,syncSupplierTags,
   setButtonLoading:setActionButtonLoading,refreshSelect:refreshEnhancedSelect,inventoryUnit:inventoryUnitFromRpcResponse,
   populateSelects:populateSels,renderLowStock:renderAddLow,loadRecentIssues,findItem:findItemForAction});
-photoController=createSkladPhotoController({db,document,window,getItem:findItemForAction,loadItems,openModal,closeModal,requestDeletePin:showDeletePinModal,toast});
+photoController=createSkladPhotoController({db,document,window,getItem:findItemForAction,loadItems,openModal,closeModal,requestDeletePin:confirmPhotoDelete,toast});
 itemCrudController=createSkladItemCrudController({db,document,categories:catBadge,getItems:()=>allItems,findItem:findItemForAction,
   refreshSelect:refreshEnhancedSelect,openModal,closeModal,setButtonLoading:setActionButtonLoading,loadItems,loadReceipts,syncSupplierTags,populateSelects:populateSels,
-  renderLowStock:renderAddLow,requestDeletePin:showDeletePinModal,runDeleteRpc:runDeleteInventoryRpc,toast});
+  renderLowStock:renderAddLow,requestDeletePin:runConfirmedDelete,runDeleteRpc:runDeleteInventoryRpc,toast});
 
 const auditController=createSkladAuditController({
   db,document,storage:sessionStorage,backupStorage:localStorage,
@@ -212,9 +211,6 @@ const auditFillCurrent=()=>auditController.fillCurrent();
 const auditFillZeros=()=>auditController.fillZeros();
 const openAuditConfirm=()=>auditController.openConfirm();
 const confirmAudit=()=>auditController.confirm();
-
-// ===== PIN AUTH (визначено вище перед HTML) =====
-if(EMBEDDED_SHELL_AUTH || isAuthSessionValid()) document.getElementById('authScreen').style.display='none';
 
 // ===== NAV =====
 function setPageTitle(page){
@@ -509,10 +505,9 @@ function bindSkladStaticControls(){
   document.querySelectorAll('[data-modal-close]').forEach(button=>{
     button.addEventListener('click',()=>closeModal(button.dataset.modalClose));
   });
-  document.querySelector('[data-delete-pin-cancel]')?.addEventListener('click',delPinModalCancel);
-  document.querySelectorAll('[data-delete-pin-key]').forEach(button=>{
-    button.addEventListener('click',()=>deletePinPress(button.dataset.deletePinKey));
-  });
+  document.querySelector('[data-delete-confirm-backdrop]')?.addEventListener('click',event=>deleteConfirmController.cancel(event));
+  document.querySelector('[data-delete-confirm-cancel]')?.addEventListener('click',()=>deleteConfirmController.cancel());
+  document.querySelector('[data-delete-confirm-ok]')?.addEventListener('click',()=>void deleteConfirmController.accept());
   document.querySelector('[data-lightbox-close]')?.addEventListener('click',closeLightbox);
   document.querySelector('[data-lightbox-stop]')?.addEventListener('click',(event)=>event.stopPropagation());
 }
@@ -1421,20 +1416,19 @@ function closeModal(id, event) { modalController.close(id, event); }
 function closeOpenModals() { modalController.closeAll(); }
 function trapModalFocus(event) { modalController.trapFocus(event); }
 
-// ===== PIN ПРИ ВИДАЛЕННІ =====
-// Видалення товару/запису/приходу тепер вимагає повторного вводу того ж
-// PIN, що й на вході — сама перевірка й видалення відбуваються в одній
-// RPC на сервері (delete_inventory_item/log/receipt), а не напряму
-// анонімним ключем, щоб бот з ключем зі сторінки не міг видаляти дані.
-const deletePinController = createSkladDeletePinController({
+// ===== ВИДАЛЕННЯ =====
+// PIN прибрано (грудень 2026). Видалення й далі йде через RPC на сервері
+// (delete_inventory_item/log/receipt), а не напряму таблицею.
+const deleteConfirmController = createSkladDeleteConfirmController({
   document,
   openModal,
   closeModal: (id) => closeModal(id),
+  toast: (message, type) => toast(message, type),
 });
-
-function showDeletePinModal(title, action) { deletePinController.show(title, action); }
-function delPinModalCancel(event) { deletePinController.cancel(event); }
-function deletePinPress(key) { return deletePinController.press(key); }
+// Товар, видача й прихід уже підтверджені власним вікном — виконуємо одразу.
+function runConfirmedDelete(_title, action) { void deleteConfirmController.run(action); }
+// Фото товару підтверджується спільним вікном delConfirmModal.
+function confirmPhotoDelete(title, action) { deleteConfirmController.confirm(title, action, 'Фото буде видалено з картки товару.'); }
 
 // ===== TOAST =====
 let toastT;

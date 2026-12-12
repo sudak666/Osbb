@@ -1,7 +1,5 @@
 // Згенеровано з src/shell-settings.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
 const THEME_KEY = "selected_theme";
-const PIN_KEY = "osbb_pin_enabled";
-const AUTO_LOCK_KEY = "osbb_auto_lock_enabled";
 const SIDEBAR_KEY = "osbb_sidebar_collapsed";
 const normalizeShellTheme = (value) => value === "theme-dark" ? "theme-dark" : "theme-light";
 function createShellSettings(deps) {
@@ -20,7 +18,6 @@ function createShellSettings(deps) {
     } catch {
     }
   };
-  const flag = (key) => read(key) !== "0";
   function applyTheme(value) {
     const theme = normalizeShellTheme(value);
     doc.body.classList.remove("theme-light", "theme-dark");
@@ -28,20 +25,10 @@ function createShellSettings(deps) {
     doc.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "theme-dark" ? "#121214" : "#f4f7fb");
     return theme;
   }
-  function setChecked(selector, checked, disabled = false) {
-    doc.querySelectorAll(selector).forEach((input) => {
-      input.checked = checked;
-      input.disabled = disabled;
-      input.closest(".shell-switch-row")?.classList.toggle("is-disabled", disabled);
-    });
-  }
   function sync() {
-    const pinOn = flag(PIN_KEY);
-    setChecked("[data-shell-theme]", normalizeShellTheme(read(THEME_KEY)) === "theme-dark");
-    setChecked("[data-shell-pin]", pinOn);
-    setChecked("[data-shell-auto-lock]", pinOn && flag(AUTO_LOCK_KEY), !pinOn);
-    doc.querySelectorAll("[data-shell-lock]").forEach((button) => {
-      button.hidden = !pinOn;
+    const dark = normalizeShellTheme(read(THEME_KEY)) === "theme-dark";
+    doc.querySelectorAll("[data-shell-theme]").forEach((input) => {
+      input.checked = dark;
     });
   }
   function popover() {
@@ -97,21 +84,6 @@ function createShellSettings(deps) {
         sync();
       });
     });
-    doc.querySelectorAll("[data-shell-pin]").forEach((input) => {
-      input.addEventListener("change", () => {
-        write(PIN_KEY, input.checked ? "1" : "0");
-        if (!input.checked) write(AUTO_LOCK_KEY, "0");
-        sync();
-        deps.onSecurityChanged?.();
-      });
-    });
-    doc.querySelectorAll("[data-shell-auto-lock]").forEach((input) => {
-      input.addEventListener("change", () => {
-        write(AUTO_LOCK_KEY, input.checked ? "1" : "0");
-        sync();
-        deps.onSecurityChanged?.();
-      });
-    });
     doc.querySelectorAll("[data-shell-settings]").forEach((button) => {
       button.addEventListener("click", () => setPopoverOpen(!isPopoverOpen()));
     });
@@ -134,16 +106,13 @@ function createShellSettings(deps) {
     });
     win.addEventListener("storage", (event) => {
       if (event.key === THEME_KEY) applyTheme(event.newValue);
-      if (event.key === THEME_KEY || event.key === PIN_KEY || event.key === AUTO_LOCK_KEY || event.key === null) sync();
-      if (event.key === PIN_KEY || event.key === AUTO_LOCK_KEY) deps.onSecurityChanged?.();
+      if (event.key === THEME_KEY || event.key === null) sync();
     });
     sync();
   }
   return { bind, sync, applyTheme, setPopoverOpen };
 }
 export {
-  AUTO_LOCK_KEY,
-  PIN_KEY,
   THEME_KEY,
   createShellSettings,
   normalizeShellTheme

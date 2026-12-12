@@ -1,9 +1,13 @@
 // Згенеровано з src/shell-dashboard-actions.ts (scripts/build-js-fallback.mjs). Не редагувати вручну.
 import { escapeHtml, isUuid } from "./app-security.js";
+import { formatTimeMaskValue, isCompleteTimeValue } from "./osbb-client-state.js";
+import { isGarbageWorker } from "./osbb-garbage.js";
 import { loadStoredStaffSession, OPERATOR_ROLES } from "./osbb-staff.js";
+import { PIN_FREE_ATTEMPT } from "./pin-free.js";
 import { buildIssuePayload } from "./sklad-movements.js";
 import { movementErrorMessage } from "./sklad-movements-controller.js";
 const issueAttemptKey = "osbb_dashboard_pending_issue";
+const garbageWorkerKey = "osbb_dashboard_garbage_worker";
 const roles = { electrician: "Електрик", janitor: "Двірник", plumber: "Сантехнік" };
 const attendanceFields = ["checkIn", "breakStart", "breakEnd", "checkOut"];
 const outline = "home-btn home-btn--outlined md-state-layer";
@@ -21,13 +25,26 @@ function ticketDetailsFields(description = "", location = "") {
   return `<label class="home-field">Що сталося<textarea name="description" maxlength="1000" rows="3" required>${escapeHtml(description)}</textarea></label>
         <label class="home-field">Адреса, секція або поверх<input name="location" maxlength="500" value="${escapeHtml(location)}" required></label>`;
 }
+const TIME_FORMAT_ERROR = "Вкажіть час у форматі ГГ:ХХ, наприклад 08:30.";
+const minutesOf = (value) => Number(value.slice(0, 2)) * 60 + Number(value.slice(3, 5));
+function attendanceTimesError(times) {
+  const { checkIn, breakStart, breakEnd, checkOut } = times;
+  if ([checkIn, breakStart, breakEnd, checkOut].some((value) => value && !isCompleteTimeValue(value))) return TIME_FORMAT_ERROR;
+  if (!checkIn && (breakStart || breakEnd || checkOut)) return "Спершу вкажіть, коли прийшов.";
+  if (breakEnd && !breakStart) return "Вкажіть, коли відлучився.";
+  if (checkOut && breakStart && !breakEnd) return "Вкажіть, коли повернувся, або очистьте «Відлучився».";
+  const offset = (value) => (minutesOf(value) - minutesOf(checkIn) + 1440) % 1440;
+  if (breakStart && breakEnd && offset(breakStart) >= offset(breakEnd)) return "«Повернувся» має бути пізніше, ніж «Відлучився».";
+  if (breakEnd && checkOut && offset(breakEnd) > offset(checkOut)) return "Відлучення має закінчитися до «Пішов».";
+  return "";
+}
 function readTicketDetails(values) {
   const description = String(values.get("description") ?? "").trim();
   const location = String(values.get("location") ?? "").trim();
   if (!description || !location) throw new Error("Заповніть опис і місце.");
   return { description, location };
 }
-function bindDashboardActions({ container, client, now, getItems, getGarbageMonth, refresh, onViewChanged, warn }) {
+function bindDashboardActions({ container, client, now, getItems, getGarbageMonth, getAttendance, refresh, onViewChanged, warn }) {
   const document = container.ownerDocument;
   const dialog = document.createElement("dialog");
   dialog.className = "shell-quick-nav home-dialog";
@@ -35,6 +52,7 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
   document.body.append(dialog);
   let credentials = null;
   let tickets = null;
+  let ticketsFailed = false;
   let worksView = "active";
   let generation = 0;
   let pending = false;
@@ -141,11 +159,22 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     clearUndo();
     credentials = null;
     tickets = null;
+    ticketsFailed = true;
     viewChanged();
-    throw new Error("Підтвердьте персональний PIN диспетчера.");
+    throw new Error("Не вдалося відкрити заявки. Спробуйте ще раз.");
   }
   function ticketList(auth) {
     return rpc("list_dashboard_tickets", auth);
+  }
+  async function ensureCredentials() {
+    if (credentials) return credentials;
+    const staff = await rpc("list_osbb_staff", {});
+    const operators = (staff ?? []).filter((person) => OPERATOR_ROLES.includes(person.role) && isUuid(person.id));
+    if (!operators.length) throw new Error("Немає профілю керування для заявок.");
+    const existing = document.defaultView ? loadStoredStaffSession(document.defaultView.sessionStorage) : null;
+    const preferred = operators.find((person) => person.id === existing?.id) ?? operators[0];
+    credentials = { p_staff_id: preferred.id, attempt: PIN_FREE_ATTEMPT };
+    return credentials;
   }
   async function showTickets(create) {
     if (pending) return;
@@ -154,29 +183,17 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
       return;
     }
     await run("works", async (current) => {
-      const staff = await rpc("list_osbb_staff", {});
+      const auth = await ensureCredentials();
+      const list = await ticketList(auth);
       if (!current()) return;
-      const operators = (staff ?? []).filter((person) => OPERATOR_ROLES.includes(person.role));
-      if (!operators.length) throw new Error("Немає доступних облікових записів диспетчера.");
+      if (!Array.isArray(list)) rejectCredentials();
+      tickets = list;
+      ticketsFailed = false;
+      worksView = "active";
       setMessage("works", "");
-      const existing = document.defaultView ? loadStoredStaffSession(document.defaultView.sessionStorage) : null;
-      const preferred = operators.find((person) => person.id === existing?.id) ?? operators[0];
-      const accounts = operators.length === 1 ? `<p class="home-muted">${escapeHtml(preferred.full_name)}</p><input type="hidden" name="operator" value="${escapeHtml(preferred.id)}">` : `<fieldset class="home-options"><legend>Обліковий запис</legend>${operators.map((person) => radio("operator", person.id, person.full_name, person.id === preferred.id)).join("")}</fieldset>`;
-      openDialog("works", "Доступ до заявок", accounts + '<label class="home-field">Персональний PIN<input name="pin" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" maxlength="4" required></label>', "Підтвердити", async (values) => {
-        const auth = { p_staff_id: String(values.get("operator")), attempt: String(values.get("pin")) };
-        const list = await ticketList(auth);
-        if (!current()) return;
-        if (!Array.isArray(list)) rejectCredentials();
-        credentials = auth;
-        tickets = list;
-        worksView = "active";
-        viewChanged();
-        if (create) openTicket();
-        else {
-          dialog.close();
-          container.querySelector('[data-works-view="active"]')?.focus();
-        }
-      });
+      viewChanged();
+      if (create) openTicket();
+      else container.querySelector('[data-works-view="active"]')?.focus();
     }, "Завантажую…");
   }
   function openTicket() {
@@ -350,17 +367,94 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     search.addEventListener("input", filter);
     filter();
   }
+  async function ensureSameDay(message) {
+    if (dateKey(now()) === container.querySelector(".home-wrap")?.dataset.dashboardDate) return;
+    await refresh();
+    throw new Error(message);
+  }
+  function timeField(name, label, value) {
+    return `<label class="home-field home-time-field">${label}
+            <span class="home-time-input"><input name="${name}" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="ГГ:ХХ" data-time-mask value="${escapeHtml(value)}">
+            <button type="button" class="home-time-now md-state-layer" data-time-now="${name}" aria-label="${label} — поставити поточний час" data-tip="Зараз">${'<span class="material-symbols-rounded" aria-hidden="true">schedule</span>'}</button></span></label>`;
+  }
+  function openAttendanceEdit(role) {
+    const row = getAttendance().find((entry) => entry.role === role);
+    if (!row) return;
+    const t = row.times;
+    openDialog("attendance", `${escapeHtml(row.label)} · час сьогодні`, `
+            <fieldset class="home-options home-time-group"><legend>Робочий день</legend>
+                <div class="home-time-grid">${timeField("checkIn", "Прийшов", t.checkIn)}${timeField("checkOut", "Пішов", t.checkOut)}</div></fieldset>
+            <fieldset class="home-options home-time-group"><legend>Відлучення</legend>
+                <div class="home-time-grid">${timeField("breakStart", "Відлучився", t.breakStart)}${timeField("breakEnd", "Повернувся", t.breakEnd)}</div></fieldset>
+            <p class="home-muted">Порожнє поле — без відмітки. Значок годинника ставить поточний час.</p>`, "Зберегти", async (values) => {
+      const times = {
+        checkIn: String(values.get("checkIn") ?? "").trim(),
+        breakStart: String(values.get("breakStart") ?? "").trim(),
+        breakEnd: String(values.get("breakEnd") ?? "").trim(),
+        checkOut: String(values.get("checkOut") ?? "").trim()
+      };
+      const problem = attendanceTimesError(times);
+      if (problem) throw new Error(problem);
+      const revision = generation;
+      await ensureSameDay("День змінився. Перевірте табель і повторіть дію.");
+      const date = now();
+      const ok = await rpc("save_attendance_day", {
+        p_month_key: dateKey(date).slice(0, 7),
+        p_day: date.getDate(),
+        p_role: role,
+        p_check_in: times.checkIn,
+        p_break_start: times.breakStart,
+        p_break_end: times.breakEnd,
+        p_check_out: times.checkOut
+      });
+      if (revision !== generation) return;
+      if (ok !== true) throw new Error("Час не збережено. Перевірте значення й спробуйте ще раз.");
+      dialog.close();
+      await refresh();
+      if (revision !== generation) return;
+      container.querySelector(`[data-attendance-edit="${role}"]`)?.focus({ preventScroll: true });
+      setMessage("attendance", `${row.label}: час збережено.`);
+    });
+  }
+  function readGarbageWorker() {
+    try {
+      return document.defaultView?.localStorage.getItem(garbageWorkerKey) ?? "";
+    } catch {
+      return "";
+    }
+  }
+  function rememberGarbageWorker(worker) {
+    try {
+      const storage = document.defaultView?.localStorage;
+      if (worker) storage?.setItem(garbageWorkerKey, worker);
+    } catch (error) {
+      warn("dashboard garbage worker storage failed", error);
+    }
+  }
+  const maskTime = (event) => {
+    const input = event.target;
+    if (!input?.matches?.("[data-time-mask]")) return;
+    const masked = formatTimeMaskValue(input.value);
+    if (masked !== input.value) input.value = masked;
+  };
+  container.addEventListener("input", maskTime);
+  dialog.addEventListener("input", maskTime);
+  dialog.addEventListener("click", (event) => {
+    const button = event.target?.closest("[data-time-now]");
+    if (!button) return;
+    const input = dialog.querySelector(`input[name="${button.dataset.timeNow}"]`);
+    if (!input) return;
+    input.value = clockTime(now());
+    input.focus();
+  });
   container.addEventListener("click", (event) => {
     const button = event.target?.closest("button");
     if (!button || pending) return;
-    const { attendanceAction, role, worksView: nextView, ticketEdit, ticketAssign, ticketReassign, ticketStart, ticketDone, ticketUndo } = button.dataset;
+    const { attendanceAction, attendanceEdit, role, worksView: nextView, ticketEdit, ticketAssign, ticketReassign, ticketStart, ticketDone, ticketUndo } = button.dataset;
     if (attendanceAction && role && attendanceFields.includes(attendanceAction) && Object.hasOwn(roles, role)) {
       void run("attendance", async (current) => {
+        await ensureSameDay("День змінився. Перевірте табель і повторіть дію.");
         const date = now();
-        if (dateKey(date) !== container.querySelector(".home-wrap")?.dataset.dashboardDate) {
-          await refresh();
-          throw new Error("День змінився. Перевірте табель і повторіть дію.");
-        }
         const ok = await rpc("mark_dashboard_attendance", {
           p_month_key: dateKey(date).slice(0, 7),
           p_day: date.getDate(),
@@ -376,16 +470,32 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
         if (!ok) throw new Error("Відмітку не внесено. Перевірте поточний стан і час у табелі.");
         setMessage("attendance", "Відмітку збережено.");
       });
+    } else if (attendanceEdit && Object.hasOwn(roles, attendanceEdit)) {
+      openAttendanceEdit(attendanceEdit);
     } else if (button.hasAttribute("data-garbage-edit")) {
       const form = container.querySelector("[data-dashboard-garbage]");
       if (form) {
         form.hidden = false;
+        button.hidden = true;
         button.setAttribute("aria-expanded", "true");
         form.querySelector("input")?.focus();
       }
+    } else if (button.hasAttribute("data-garbage-cancel")) {
+      const form = container.querySelector("[data-dashboard-garbage]");
+      const edit = container.querySelector("[data-garbage-edit]");
+      if (form) {
+        form.reset();
+        form.hidden = true;
+      }
+      if (edit) {
+        edit.hidden = false;
+        edit.setAttribute("aria-expanded", "false");
+        edit.focus();
+      }
+      setMessage("garbage", "");
     } else if (button.hasAttribute("data-dashboard-issue")) openIssue();
     else if (button.hasAttribute("data-dashboard-ticket")) void showTickets(true);
-    else if (button.hasAttribute("data-tickets-unlock")) void showTickets(false);
+    else if (button.hasAttribute("data-tickets-retry")) void showTickets(false);
     else if (nextView === "active" || nextView === "done") {
       if (nextView === worksView) return;
       worksView = nextView;
@@ -468,22 +578,37 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     const form = event.target;
     if (!form.matches("[data-dashboard-garbage]")) return;
     event.preventDefault();
-    if (pending || !form.reportValidity()) return;
-    const count = Number(new FormData(form).get("bins"));
+    if (pending) return;
+    const values = new FormData(form);
+    const binsText = String(values.get("bins") ?? "").trim();
+    const bins = Number(binsText);
+    const timeText = String(values.get("time") ?? "").trim();
+    const workerValue = String(values.get("worker") ?? "");
+    const worker = isGarbageWorker(workerValue) ? workerValue : "";
+    if (!binsText || !Number.isInteger(bins) || bins < 0 || bins > 999) {
+      setMessage("garbage", "Вкажіть кількість баків — ціле число від 0 до 999.", true);
+      form.querySelector('input[name="bins"]')?.focus();
+      return;
+    }
+    if (timeText && !isCompleteTimeValue(timeText)) {
+      setMessage("garbage", TIME_FORMAT_ERROR, true);
+      form.querySelector('input[name="time"]')?.focus();
+      return;
+    }
     void run("garbage", async (current) => {
+      await ensureSameDay("День змінився. Перевірте дату й повторіть запис.");
       const date = now();
-      if (dateKey(date) !== container.querySelector(".home-wrap")?.dataset.dashboardDate) {
-        await refresh();
-        throw new Error("День змінився. Перевірте дату й повторіть запис.");
-      }
-      const ok = await rpc("save_dashboard_garbage_bins", {
+      const time = timeText || clockTime(date);
+      const ok = await rpc("save_dashboard_garbage", {
         p_month_key: getGarbageMonth(),
         p_day: twoDigits(date.getDate()),
-        p_bins: count,
-        p_time: clockTime(date)
+        p_bins: bins,
+        p_time: time,
+        p_worker: worker
       });
       if (!current()) return;
-      if (!ok) throw new Error("Не вдалося зберегти кількість баків.");
+      if (ok !== true) throw new Error("Не вдалося зберегти запис про вивіз сміття.");
+      rememberGarbageWorker(worker);
       await refresh();
       if (!current()) return;
       container.querySelector("[data-garbage-edit]")?.focus();
@@ -491,17 +616,19 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     });
   });
   async function reloadTickets() {
-    if (!credentials || pending) return;
+    if (pending) return;
     const revision = generation;
-    const auth = credentials;
     const previousTickets = tickets;
     try {
+      const auth = await ensureCredentials();
       const list = await ticketList(auth);
       if (revision !== generation || credentials !== auth || pending || tickets !== previousTickets) return;
-      if (!Array.isArray(list)) rejectCredentials();
+      if (!Array.isArray(list)) throw new Error("list_dashboard_tickets rejected");
       tickets = list;
+      ticketsFailed = false;
     } catch (error) {
       if (revision !== generation) return;
+      if (tickets === null) ticketsFailed = true;
       warn("dashboard tickets refresh failed", error instanceof Error ? error.message : error?.code);
     }
   }
@@ -509,27 +636,22 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     get tickets() {
       return tickets;
     },
+    get ticketsFailed() {
+      return ticketsFailed;
+    },
+    get lastGarbageWorker() {
+      return readGarbageWorker();
+    },
     get worksView() {
       return worksView;
     },
     get undoClose() {
       return undoClose;
     },
-    reloadTickets,
-    lock() {
-      generation += 1;
-      credentials = null;
-      tickets = null;
-      worksView = "active";
-      ticketAttempt = null;
-      closeAttempt = null;
-      clearUndo();
-      if (dialog.open) dialog.close();
-      dialog.replaceChildren();
-      viewChanged();
-    }
+    reloadTickets
   };
 }
 export {
+  attendanceTimesError,
   bindDashboardActions
 };

@@ -24,46 +24,10 @@
 <body class="theme-light journal-body">
 
 
-<!-- ЕКРАН БЛОКУВАННЯ ПРИ ВХОДІ -->
-<div id="app-lock-screen" class="lock-screen">
-    <div class="lock-panel">
-        <!-- Лого -->
-        <div class="lock-logo"><span class="material-symbols-rounded" aria-hidden="true">home</span></div>
-        <div class="lock-title">ОСББ "Микитська Слобода"</div>
-        <div class="lock-subtitle">Введіть PIN для входу</div>
-
-        <!-- Крапки -->
-        <div class="pin-dots">
-            <div id="lock-d0" class="pin-dot"></div>
-            <div id="lock-d1" class="pin-dot"></div>
-            <div id="lock-d2" class="pin-dot"></div>
-            <div id="lock-d3" class="pin-dot"></div>
-        </div>
-        <div id="lock-err" class="lock-error" role="alert" aria-live="assertive"></div>
-
-        <!-- Клавіатура — 3 колонки по 80px -->
-        <div class="pin-keypad">
-            <button type="button" class="pin-mb-btn" data-lock-digit="1"><span class="pin-key-number">1</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="2"><span class="pin-key-number">2</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="3"><span class="pin-key-number">3</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="4"><span class="pin-key-number">4</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="5"><span class="pin-key-number">5</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="6"><span class="pin-key-number">6</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="7"><span class="pin-key-number">7</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="8"><span class="pin-key-number">8</span></button>
-            <button type="button" class="pin-mb-btn" data-lock-digit="9"><span class="pin-key-number">9</span></button>
-            <div></div>
-            <button type="button" class="pin-mb-btn" data-lock-digit="0"><span class="pin-key-number">0</span></button>
-            <button type="button" data-lock-delete class="pin-key-action pin-key-delete" aria-label="Видалити цифру PIN">Видалити</button>
-        </div>
-    </div>
-</div>
 <script>
-    // Ховаємо екран блокування якнайшвидше (одразу після його розмітки), не чекаючи
-    // основного <script> в кінці сторінки — інакше під час завантаження вбудованого
-    // журналу (shell вже підтвердив PIN) цей екран встигає промайнути на екрані,
-    // поки браузер парсить решту сторінки.
-    const EARLY_AUTH_TTL_MS = 12 * 60 * 60 * 1000;
+    // У shell журнал не малює власного меню й шапки бренду — це робить спільна навігація.
+    // Клас ставимо якнайраніше, щоб власне меню журналу не промайнуло під час завантаження.
+    // isEmbeddedShellFrame — глобальна: її викликає src/osbb-app.js.
     function isEmbeddedShellFrame() {
         if (window.self === window.top) return false;
         try {
@@ -73,36 +37,7 @@
             return false;
         }
     }
-    const EARLY_EMBEDDED_SHELL = isEmbeddedShellFrame();
-    // У shell журнал не малює власного меню й шапки бренду — це робить спільна навігація.
-    if (EARLY_EMBEDDED_SHELL) document.documentElement.classList.add('in-shell');
-    const hideEmbeddedLockScreen = () => {
-        const screen = document.getElementById('app-lock-screen');
-        if (screen) screen.style.display = 'none';
-    };
-    const earlyAuthAt = Number(sessionStorage.getItem('auth_at') || 0);
-    const earlyAuthFresh = earlyAuthAt && Date.now() - earlyAuthAt < EARLY_AUTH_TTL_MS;
-    if (EARLY_EMBEDDED_SHELL || localStorage.getItem('osbb_pin_enabled') === '0' || (sessionStorage.getItem('auth') === 'ok' && earlyAuthFresh)) {
-        const earlyLockScreen = document.getElementById('app-lock-screen');
-        if (earlyLockScreen) earlyLockScreen.style.display = 'none';
-    } else if (sessionStorage.getItem('auth') === 'ok') {
-        sessionStorage.removeItem('auth');
-        sessionStorage.removeItem('auth_at');
-    }
-    window.addEventListener('message', event => {
-        if (event.origin !== window.location.origin) return;
-        if (event.data?.type === 'osbb:shell-unlocked') {
-            hideEmbeddedLockScreen();
-            if (/^\d{4}$/.test(event.data.mainPin || '')) {
-                window.__osbbShellPin = event.data.mainPin;
-                window.dispatchEvent(new CustomEvent('osbb:shell-pin', { detail: event.data.mainPin }));
-            }
-        }
-        if (event.data?.type === 'osbb:shell-locked') {
-            window.__osbbShellPin = null;
-            window.dispatchEvent(new CustomEvent('osbb:shell-pin-cleared'));
-        }
-    });
+    if (isEmbeddedShellFrame()) document.documentElement.classList.add('in-shell');
 </script>
 
 
@@ -118,68 +53,15 @@
 </div>
 
 
-<!-- PIN MODAL для скидання -->
-<div id="pin-modal" class="pin-modal-overlay">
-    <div class="pin-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title" tabindex="-1">
-        <div class="pin-modal-icon" id="pin-modal-icon"><span class="pin-modal-icon-wrap is-green-soft"><span class="material-symbols-rounded" aria-hidden="true">lock</span></span></div>
-        <div class="pin-modal-title" id="pin-modal-title">Пароль для скидання</div>
-        <div class="pin-modal-sub" id="pin-modal-sub">Введіть 4-значний PIN</div>
-        <div class="pin-dots">
-            <div id="pin-d0" class="pin-dot pin-dot-lg"></div>
-            <div id="pin-d1" class="pin-dot pin-dot-lg"></div>
-            <div id="pin-d2" class="pin-dot pin-dot-lg"></div>
-            <div id="pin-d3" class="pin-dot pin-dot-lg"></div>
-        </div>
-        <div id="pin-err" role="alert" aria-live="assertive" class="pin-modal-error"></div>
-        <div class="pin-modal-keypad">
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="1">1</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="2">2</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="3">3</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="4">4</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="5">5</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="6">6</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="7">7</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="8">8</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="9">9</button>
-            <button type="button" data-pin-modal-cancel aria-label="Скасувати введення PIN" class="pin-key-action pin-key-cancel">Скас.</button>
-            <button type="button" class="pin-mb-btn" data-pin-modal-digit="0">0</button>
-            <button type="button" data-pin-modal-delete class="pin-key-action pin-key-backspace" aria-label="Видалити цифру"><span class="material-symbols-rounded" aria-hidden="true">backspace</span></button>
-        </div>
-    </div>
-</div>
-
-<!-- ОПЕРАТОРСЬКИЙ ВХІД — особистий PIN поверх спільного PIN журналу. -->
-<div id="staff-login-modal" class="pin-modal-overlay">
-    <div class="pin-modal-dialog staff-login-dialog" role="dialog" aria-modal="true" aria-labelledby="staff-login-title" tabindex="-1">
-        <div class="pin-modal-icon"><span class="pin-modal-icon-wrap is-green-soft"><span class="material-symbols-rounded" aria-hidden="true">how_to_reg</span></span></div>
-        <div class="pin-modal-title" id="staff-login-title">Вхід до керування</div>
-        <div class="pin-modal-sub">Оберіть профіль керування та введіть особистий PIN</div>
-        <div id="staff-login-list" class="staff-login-list" role="listbox" aria-label="Профілі керування"></div>
-        <button type="button" class="journal-tonal-btn md-state-layer staff-login-cancel hidden" data-staff-login-cancel>Скасувати</button>
-
-        <div id="staff-login-pin-step" class="hidden">
-            <div class="pin-modal-sub" id="staff-login-pin-sub">Введіть особистий PIN</div>
-            <div class="pin-dots">
-                <div id="staff-pin-d0" class="pin-dot pin-dot-lg"></div>
-                <div id="staff-pin-d1" class="pin-dot pin-dot-lg"></div>
-                <div id="staff-pin-d2" class="pin-dot pin-dot-lg"></div>
-                <div id="staff-pin-d3" class="pin-dot pin-dot-lg"></div>
-            </div>
-            <div id="staff-login-err" role="alert" aria-live="assertive" class="pin-modal-error"></div>
-            <div class="pin-modal-keypad">
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="1">1</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="2">2</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="3">3</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="4">4</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="5">5</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="6">6</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="7">7</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="8">8</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="9">9</button>
-                <button type="button" data-staff-pin-back aria-label="Назад до вибору профілю" class="pin-key-action pin-key-cancel">Назад</button>
-                <button type="button" class="pin-mb-btn" data-staff-pin-digit="0">0</button>
-                <button type="button" data-staff-pin-delete class="pin-key-action pin-key-backspace" aria-label="Видалити цифру"><span class="material-symbols-rounded" aria-hidden="true">backspace</span></button>
-            </div>
+<!-- Підтвердження видалення фото й очищення місяця (src/osbb-confirm-modal-controller.ts). PIN прибрано в грудні 2026. -->
+<div id="confirm-modal" class="confirm-modal-overlay">
+    <div class="confirm-modal-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-sub" tabindex="-1">
+        <span class="confirm-modal-icon-wrap is-danger"><span class="material-symbols-rounded" id="confirm-modal-icon" aria-hidden="true">delete</span></span>
+        <div class="confirm-modal-title" id="confirm-modal-title">Видалити?</div>
+        <div class="confirm-modal-sub" id="confirm-modal-sub"></div>
+        <div class="confirm-modal-actions">
+            <button type="button" class="confirm-modal-btn md-state-layer" id="confirm-modal-cancel" data-confirm-modal-cancel>Скасувати</button>
+            <button type="button" class="confirm-modal-btn is-filled is-danger md-state-layer" id="confirm-modal-ok" data-confirm-modal-ok>Видалити</button>
         </div>
     </div>
 </div>
@@ -217,13 +99,6 @@
             <div class="journal-title-actions">
                 <span id="network-badge" style="display:none;" class="journal-status-chip is-offline"><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">wifi_off</span>Офлайн</span>
                 <span id="sync-status" class="journal-status-chip"><span class="status-label"><span class="material-symbols-rounded journal-inline-icon is-spinning" aria-hidden="true">progress_activity</span> Завантаження…</span></span>
-                <details class="journal-security-menu">
-                    <summary class="journal-theme-toggle md-state-layer" data-tip="Безпека" aria-label="Налаштування безпеки"><span class="material-symbols-rounded" aria-hidden="true">lock</span></summary>
-                    <div class="journal-security-panel">
-                        <label class="journal-security-row"><span>PIN-код</span><input type="checkbox" data-security-pin><span class="journal-switch" aria-hidden="true"></span></label>
-                        <label class="journal-security-row"><span>Автоблокування</span><input type="checkbox" data-security-auto-lock><span class="journal-switch" aria-hidden="true"></span></label>
-                    </div>
-                </details>
                 <button type="button" class="journal-theme-toggle md-state-layer" data-theme-toggle data-tip="Змінити тему" aria-label="Змінити тему"><span id="journalThemeIcon" class="journal-theme-icon" aria-hidden="true"><span class="material-symbols-rounded" aria-hidden="true">dark_mode</span></span><span id="journalThemeLabel" class="sr-only">Світла</span></button>
             </div>
         </div>
@@ -380,7 +255,7 @@
                     <button type="button" class="journal-tonal-btn md-state-layer" data-attendance-export><span class="material-symbols-rounded journal-inline-icon" aria-hidden="true">download</span>Експорт Excel</button>
                 </div>
             </div>
-            <p id="att-view-note" class="shift-copy">Перегляд графіку. Редагувати час може лише Диспетчер/Адмін.</p>
+            <p id="att-view-note" class="shift-copy hidden">Перегляд графіку. Редагувати час може лише Диспетчер/Адмін.</p>
             <div class="att-stats-grid" id="att-stats-grid" aria-label="Відпрацьовано за місяць"></div>
             <div class="att-calendar-scroll" aria-label="Календар табеля">
                 <div class="att-calendar-weekdays" aria-hidden="true">

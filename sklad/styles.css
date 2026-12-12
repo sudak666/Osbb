@@ -332,7 +332,7 @@ button[disabled]{opacity:.62;cursor:not-allowed;}
 .edit-movement-actions .btn{flex:1;justify-content:center;}
 .edit-movement-actions .ms{font-size:16px;}
 
-/* CONFIRM / PIN MODALS */
+/* CONFIRM MODALS */
 .confirm-modal{width:380px;}
 .confirm-title{display:flex;align-items:center;gap:7px;font-size:var(--app-font-title);font-weight:700;color:var(--sklad-label);margin-bottom:8px;letter-spacing:-.02em;}
 .confirm-title.is-danger{color:var(--md-sys-color-error,var(--danger));}
@@ -342,11 +342,6 @@ button[disabled]{opacity:.62;cursor:not-allowed;}
 .confirm-actions{display:flex;gap:10px;}
 .confirm-actions .btn{flex:1;justify-content:center;}
 .confirm-actions .ms{font-size:16px;}
-.delete-pin-modal{width:320px;text-align:center;}
-.delete-pin-title{font-size:var(--app-font-lg);font-weight:500;color:var(--md-sys-color-on-surface);margin-bottom:4px;letter-spacing:-.3px;}
-.delete-pin-subtitle{font-size:var(--app-font-xs);color:var(--md-sys-color-on-surface-variant);margin-bottom:20px;}
-.delete-pin-error{min-height:18px;color:var(--md-sys-color-error,#FF6B6B);font-size:var(--app-font-xs);margin-bottom:4px;}
-.pin-key .ms{font-size:20px;}
 .audit-confirm-modal{width:420px;}
 .audit-confirm-title{display:flex;align-items:center;gap:7px;font-size:var(--app-font-title);font-weight:500;color:var(--sklad-label);margin-bottom:6px;letter-spacing:-.3px;}
 .audit-confirm-title .ms{font-size:18px;}
@@ -525,7 +520,6 @@ tbody tr:last-child{border-bottom:none;}
 .ic-20{font-size:20px;}
 
 .ic-48{font-size:48px;}
-.auth-logo{margin-bottom:12px;}
 .sidebar-logo-mark{margin-bottom:6px;}
 .sidebar-logo-icon{font-size:32px;color:var(--brand);}
 
@@ -860,20 +854,7 @@ label{display:block;font-size:var(--md-sys-typescale-label-large-size,14px);font
 .m-card-actions .btn-ghost{padding:10px 12px;}
 
 /* ===AUTH SCREEN=== */
-#authScreen{position:fixed;inset:0;background:var(--md-sys-color-surface-dim,#d9dbd6);display:flex;align-items:center;justify-content:center;z-index:200;}
-.auth-box{background:var(--md-sys-color-surface-container-high,#29292c);color:var(--md-sys-color-on-surface,#ececed);border:1px solid var(--md-sys-color-outline-variant);border-radius:var(--md-sys-shape-corner-extra-large,28px);padding:36px 32px;width:320px;text-align:center;}
-.auth-box h1{color:var(--md-sys-color-on-surface);font-size:var(--app-font-headline);font-weight:700;margin-bottom:3px;letter-spacing:-.3px;}
-.auth-box p{color:var(--md-sys-color-on-surface-variant);font-size:var(--app-font-sm);margin-bottom:24px;}
-.auth-err{color:var(--md-sys-color-error,#FF6B6B);font-size:var(--app-font-sm);margin-bottom:10px;min-height:18px;}
-.auth-dots{display:flex;gap:12px;justify-content:center;margin-bottom:28px;}
-.auth-dot{width:13px;height:13px;border-radius:var(--md-sys-shape-corner-full,999px);background:var(--md-sys-color-outline-variant);transition:background var(--md-sys-motion-duration-short4,.2s);}
-.auth-dot.filled{background:var(--md-sys-color-primary);}
 @keyframes shake{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-8px)}80%{transform:translateX(8px)}}
-.pin-keys{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:4px;}
-.pin-key{background:var(--md-sys-color-surface-container-highest);border:none;border-radius:var(--md-sys-shape-corner-full,999px);aspect-ratio:1;font-size:var(--app-font-display);font-weight:400;color:var(--md-sys-color-on-surface);cursor:pointer;transition:background var(--md-sys-motion-duration-short2,.12s) var(--md-sys-motion-easing-standard,ease);-webkit-tap-highlight-color:transparent;display:flex;align-items:center;justify-content:center;padding:0;width:100%;letter-spacing:-.5px;font-family:inherit;touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-appearance:none;appearance:none;outline:none;}
-.pin-key:active{background:var(--md-sys-color-primary-container);color:var(--md-sys-color-on-primary-container);}
-.pin-key:focus{outline:none;box-shadow:none;}
-.pin-key:focus-visible{outline:2px solid var(--md-sys-color-primary);outline-offset:2px;}
 
 /* ===QR / BARCODE MODALS=== */
 #qrModal .modal,#barcodeAddModal .modal{width:360px;}

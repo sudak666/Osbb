@@ -1,11 +1,8 @@
-// Налаштування в самому shell: тема, вхід за PIN, автоблокування й ширина бічного меню.
-// Раніше ці перемикачі жили лише в шапці «Журналу», тож на «Головній» і в «Складі»
-// їх не було видно. Ключі localStorage ті самі, що в журналі: зміна в одному місці
-// доходить до iframe через подію `storage`, а зміна в журналі — сюди так само.
+// Налаштування в самому shell: тема й ширина бічного меню. Ключ теми той самий, що в
+// журналі: зміна в одному місці доходить до iframe через подію `storage`, і навпаки.
+// Перемикачі «Вхід за PIN» і «Автоблокування» прибрано разом із PIN (грудень 2026).
 
 export const THEME_KEY = 'selected_theme';
-export const PIN_KEY = 'osbb_pin_enabled';
-export const AUTO_LOCK_KEY = 'osbb_auto_lock_enabled';
 const SIDEBAR_KEY = 'osbb_sidebar_collapsed';
 
 export type ShellTheme = 'theme-light' | 'theme-dark';
@@ -13,8 +10,6 @@ export type ShellTheme = 'theme-light' | 'theme-dark';
 export interface ShellSettingsDeps {
     document: Document;
     window: Window;
-    /** Після зміни PIN/автоблокування — перезапустити таймер блокування тощо. */
-    onSecurityChanged?: () => void;
 }
 
 export interface ShellSettings {
@@ -32,7 +27,6 @@ export function createShellSettings(deps: ShellSettingsDeps): ShellSettings {
 
     const read = (key: string): string | null => { try { return win.localStorage?.getItem(key) ?? null; } catch { return null; } };
     const write = (key: string, value: string): void => { try { win.localStorage?.setItem(key, value); } catch { /* best-effort */ } };
-    const flag = (key: string): boolean => read(key) !== '0';
 
     function applyTheme(value: string | null): ShellTheme {
         const theme = normalizeShellTheme(value);
@@ -42,22 +36,10 @@ export function createShellSettings(deps: ShellSettingsDeps): ShellSettings {
         return theme;
     }
 
-    function setChecked(selector: string, checked: boolean, disabled = false): void {
-        doc.querySelectorAll<HTMLInputElement>(selector).forEach((input) => {
-            input.checked = checked;
-            input.disabled = disabled;
-            input.closest('.shell-switch-row')?.classList.toggle('is-disabled', disabled);
-        });
-    }
-
-    /** Привести всі перемикачі (бічна панель і лист «Ще») до того, що в localStorage. */
+    /** Привести перемикачі теми (бічна панель і лист «Ще») до того, що в localStorage. */
     function sync(): void {
-        const pinOn = flag(PIN_KEY);
-        setChecked('[data-shell-theme]', normalizeShellTheme(read(THEME_KEY)) === 'theme-dark');
-        setChecked('[data-shell-pin]', pinOn);
-        setChecked('[data-shell-auto-lock]', pinOn && flag(AUTO_LOCK_KEY), !pinOn);
-        // Без PIN блокувати нема чим — кнопка «Заблокувати» нічого б не робила.
-        doc.querySelectorAll<HTMLElement>('[data-shell-lock]').forEach((button) => { button.hidden = !pinOn; });
+        const dark = normalizeShellTheme(read(THEME_KEY)) === 'theme-dark';
+        doc.querySelectorAll<HTMLInputElement>('[data-shell-theme]').forEach((input) => { input.checked = dark; });
     }
 
     function popover(): HTMLElement | null {
@@ -119,21 +101,6 @@ export function createShellSettings(deps: ShellSettingsDeps): ShellSettings {
                 sync();
             });
         });
-        doc.querySelectorAll<HTMLInputElement>('[data-shell-pin]').forEach((input) => {
-            input.addEventListener('change', () => {
-                write(PIN_KEY, input.checked ? '1' : '0');
-                if (!input.checked) write(AUTO_LOCK_KEY, '0');
-                sync();
-                deps.onSecurityChanged?.();
-            });
-        });
-        doc.querySelectorAll<HTMLInputElement>('[data-shell-auto-lock]').forEach((input) => {
-            input.addEventListener('change', () => {
-                write(AUTO_LOCK_KEY, input.checked ? '1' : '0');
-                sync();
-                deps.onSecurityChanged?.();
-            });
-        });
         doc.querySelectorAll<HTMLElement>('[data-shell-settings]').forEach((button) => {
             button.addEventListener('click', () => setPopoverOpen(!isPopoverOpen()));
         });
@@ -159,8 +126,7 @@ export function createShellSettings(deps: ShellSettingsDeps): ShellSettings {
         // Зміни з журналу (його шапка) чи з іншої вкладки.
         win.addEventListener('storage', (event: StorageEvent) => {
             if (event.key === THEME_KEY) applyTheme(event.newValue);
-            if (event.key === THEME_KEY || event.key === PIN_KEY || event.key === AUTO_LOCK_KEY || event.key === null) sync();
-            if (event.key === PIN_KEY || event.key === AUTO_LOCK_KEY) deps.onSecurityChanged?.();
+            if (event.key === THEME_KEY || event.key === null) sync();
         });
         sync();
     }

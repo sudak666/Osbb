@@ -1,11 +1,10 @@
-import { isAuthSessionValid } from './auth-session.ts';
 import { createShellController } from './shell-controller.ts';
 import { createShellDashboard } from './shell-dashboard.ts';
 import { createModuleLoader, playLaunchSplash } from './shell-loader.ts';
 import { bindShellQuickNav } from './shell-quick-nav.ts';
 import { createShellReport } from './shell-report.ts';
 import { createShellSettings } from './shell-settings.ts';
-import { createSupabaseRestClient, rpc } from './supabase-api.ts';
+import { createSupabaseRestClient } from './supabase-api.ts';
 
 let dashboard: ReturnType<typeof createShellDashboard> | null = null;
 const restClient = createSupabaseRestClient();
@@ -17,9 +16,8 @@ if (splashRoot) playLaunchSplash({ document, window, root: splashRoot });
 const framesHost = document.getElementById('shell-frames');
 const moduleLoader = framesHost ? createModuleLoader({ document, host: framesHost, window }) : undefined;
 const shellController = createShellController({
-    document, window, navigator, rpc, moduleLoader,
+    document, window, moduleLoader,
     onSectionShown: (section) => { if (section === 'home') void dashboard?.refresh(); },
-    onLock: () => { if (quickNav?.open) quickNav.close(); report?.close(); dashboard?.lock(); settings.setPopoverOpen(false); },
 });
 if (quickNav) bindShellQuickNav(quickNav, shellController.showSection);
 const homeContainer = document.getElementById('shell-home');
@@ -32,17 +30,13 @@ if (homeContainer) {
     });
 }
 
-// Тема, PIN і автоблокування — у бічній панелі («Налаштування») і в листі «Ще».
-const settings = createShellSettings({ document, window, onSecurityChanged: () => shellController.resetIdleLockTimer() });
+// Тема й ширина бічного меню — у бічній панелі («Налаштування») і в листі «Ще».
+// PIN і автоблокування прибрано (грудень 2026): застосунком користується лише власник.
+const settings = createShellSettings({ document, window });
 settings.bind();
 
 shellController.bind();
-
-if (isAuthSessionValid()) {
-    shellController.unlockShell();
-} else if (localStorage.getItem('osbb_pin_enabled') === '0') {
-    shellController.unlockShell();
-}
+shellController.start();
 
 if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js?v=10', { updateViaCache: 'none' })
