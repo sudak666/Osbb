@@ -24,7 +24,9 @@ test('attendanceToday reports who is at work, who finished and who is not marked
 
 test('garbageToday reads zero-padded day keys and month totals', () => {
   const month = { '02': { time: '06:00', types: { bins: 9 } }, '15': { time: '06:10', worker: 'maksym', types: { bins: 3 } }, '16': { worker: 'хтось', types: { plastic: 1 } } };
-  assert.deepEqual(garbageToday(month, 15), { recorded: true, bins: 3, time: '06:10', worker: 'maksym', monthDays: 3, monthBins: 12 });
+  assert.deepEqual(garbageToday(month, 15), { recorded: true, bins: 3, plastic: false, glass: false, time: '06:10', worker: 'maksym', monthDays: 3, monthBins: 12 });
+  assert.equal(garbageToday(month, 16).plastic, true);
+  assert.equal(garbageToday(month, 16).glass, false);
   assert.equal(garbageToday(month, 16).worker, '', 'unknown worker keys are dropped');
   assert.equal(garbageToday(month, 3).recorded, false);
   assert.equal(garbageToday(month, 16).recorded, true);
@@ -119,7 +121,7 @@ test('garbage card offers bins, removal time and who received it', () => {
   const base = {
     attendance: { state: 'loading' }, stock: { state: 'loading' }, works: { state: 'loading' }, elevator: { state: 'loading' },
   };
-  const garbage = (value) => ({ ...base, garbage: { state: 'ok', value: { recorded: false, bins: 0, time: '', worker: '', monthDays: 0, monthBins: 0, ...value } } });
+  const garbage = (value) => ({ ...base, garbage: { state: 'ok', value: { recorded: false, bins: 0, plastic: false, glass: false, time: '', worker: '', monthDays: 0, monthBins: 0, ...value } } });
   const actions = { tickets: [], worksView: 'done', lastGarbageWorker: 'oleksandr' };
   const fresh = renderDashboard(garbage({}), new Date(2026, 11, 1), undefined, actions);
   assert.match(fresh, /name="time"[^>]*data-time-mask/);
@@ -131,6 +133,15 @@ test('garbage card offers bins, removal time and who received it', () => {
   assert.match(saved, /value="serhiy" checked/);
   assert.match(saved, /value="07:45"/);
   assert.match(saved, /data-garbage-cancel/);
+  assert.match(fresh, /name="plastic" value="1">/, 'plastic is offered unchecked for a new record');
+  assert.match(fresh, /name="glass" value="1">/);
+  const plasticOnly = renderDashboard(garbage({ recorded: true, plastic: true, time: '12:35', worker: 'maksym' }), new Date(2026, 11, 1), undefined, actions);
+  assert.match(plasticOnly, /Пластик о <time>12:35<\/time>, приймав Максим А\./, 'a plastic-only day is not shown as 0 bins');
+  assert.doesNotMatch(plasticOnly, /0<\/strong> баків/);
+  assert.match(plasticOnly, /name="plastic" value="1" checked/);
+  assert.doesNotMatch(plasticOnly, /name="bins"[^>]*value=/, 'an empty bins field instead of 0');
+  const all = renderDashboard(garbage({ recorded: true, bins: 2, plastic: true, glass: true, time: '07:00' }), new Date(2026, 11, 1), undefined, actions);
+  assert.match(all, /<strong>2<\/strong> баки, пластик і скло о <time>07:00<\/time>/);
 });
 
 test('attendance rows always offer a time editor', () => {

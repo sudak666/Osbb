@@ -20,7 +20,7 @@ test('dispatcher actions preserve the journals and close each ticket once', asyn
       returns table(ok boolean, role text) language sql
       as $$ select attempt in ('1234', '1111'), case when attempt = '1111' then 'plumber' else 'dispatcher' end $$;
     `);
-    for (const filename of ['030_garbage_day_save.sql', '037_atomic_attendance_day.sql', '046_dispatcher_today.sql']) {
+    for (const filename of ['030_garbage_day_save.sql', '037_atomic_attendance_day.sql', '046_dispatcher_today.sql', '052_dashboard_garbage_details.sql', '053_dashboard_garbage_plastic_glass.sql']) {
       await db.exec(readFileSync(new URL(`../sklad/supabase/${filename}`, import.meta.url), 'utf8'));
     }
     const operator = '10000000-0000-4000-8000-000000000001';
@@ -44,6 +44,18 @@ test('dispatcher actions preserve the journals and close each ticket once', asyn
     assert.deepEqual(await one("select data as value from garbage where month_key = '2026-0'"), {
       1: { time: '05:45', worker: 'Олег', types: { plastic: 2, bins: 12 } },
     });
+
+    const garbageDay = (bins, plastic, glass) =>
+      one("select save_dashboard_garbage('2026-0', '01', $1, '12:35', 'maksym', $2, $3) as value", [bins, plastic, glass]);
+    assert.equal(await garbageDay(0, false, true), true);
+    assert.deepEqual(await one("select data->'1' as value from garbage where month_key = '2026-0'"),
+      { time: '12:35', worker: 'maksym', types: { glass: 1 } }, 'plastic only when ticked; zero bins removes bins');
+    assert.equal(await garbageDay(3, true, false), true);
+    assert.deepEqual(await one("select data->'1'->'types' as value from garbage where month_key = '2026-0'"), { bins: 3, plastic: 1 });
+    assert.equal(await one("select save_dashboard_garbage('2026-0', '01', 3, '12:35', 'maksym', null, false) as value"), false);
+    assert.equal(await one("select save_dashboard_garbage('2026-0', '01', 5, '13:00', '') as value"), true);
+    assert.deepEqual(await one("select data->'1'->'types' as value from garbage where month_key = '2026-0'"),
+      { bins: 5, plastic: 1 }, 'the old 5-argument version keeps plastic and glass');
 
     const list = pin => one('select list_dashboard_tickets($1, $2) as value', [operator, pin]);
     const create = pin => one("select create_dashboard_ticket($1, $2, $3, 'Тече кран', '5 секція', null) as value", [operator, pin, ticket]);

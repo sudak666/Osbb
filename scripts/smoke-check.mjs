@@ -170,6 +170,7 @@ const checks = [
   ['sklad/index.html', 'id="delConfirmModal" data-delete-confirm-backdrop', 'sklad photo deletion asks for confirmation instead of a PIN'],
   ['src/sklad-photo-controller.js', "requestDeletePin('Видалити фото товару?'", 'sklad photo delete goes through the confirm dialog'],
   ['src/shell-dashboard-actions.ts', "rpc<boolean>('save_dashboard_garbage', {", 'dashboard garbage saves bins, time and worker in one RPC'],
+  ['src/shell-dashboard-actions.ts', 'p_plastic: plastic, p_glass: glass,', 'dashboard garbage also saves plastic and glass'],
   ['src/shell-dashboard-actions.ts', "rpc<boolean>('save_attendance_day', {", 'dashboard edits attendance times through the atomic day RPC'],
   ['sklad/index.html', "document.documentElement.classList.add('in-shell')", 'warehouse hides its own navigation inside the shell'],
   ['osbb/index.html', 'id="desktop-tabs" class="journal-tabs" role="tablist" aria-label="Розділи журналу"', 'journal desktop tabs expose tablist semantics'],
