@@ -466,8 +466,10 @@ form.home-inline { align-items: end; }
 .home-report-status:empty { display: none; }
 .home-report-status.is-error { color: var(--md-sys-color-error, #b3261e); }
 @media (max-width: 640px) {
-    .home-head { flex-direction: column; align-items: stretch; }
+    .home-head { flex-direction: column; align-items: stretch; position: relative; }
     .home-head-actions { justify-content: flex-start; }
+    /* На телефоні «Оновити» — у куті біля заголовка, а не сам у третьому рядку кнопок. */
+    .home-head-actions [data-dashboard-refresh] { position: absolute; top: 0; inset-inline-end: 0; }
 }
 .home-absence { display: inline-flex; align-items: center; gap: 4px; color: var(--md-sys-color-tertiary, #8a5a00); }
 .home-absence .material-symbols-rounded { font-size: 14px; }
