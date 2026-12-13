@@ -20,7 +20,7 @@
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<script>document.body.className = localStorage.getItem('selected_theme') || 'theme-light';</script>
+<script>document.body.className = localStorage.getItem('selected_theme') || 'theme-light'; if (document.body.className === 'theme-dark') document.querySelector('meta[name="theme-color"]').setAttribute('content', '#121214');</script>
 
 <!-- Заставка при запуску: назва цеглинками й наш будинок (src/shell-loader.ts, playLaunchSplash). Раз за запуск; дотик — пропустити. -->
 <div id="app-splash" class="app-splash" aria-hidden="true">
