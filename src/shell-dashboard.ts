@@ -51,7 +51,7 @@ export function attendanceToday(monthData: unknown, day: number): AttendanceToda
     });
 }
 
-export interface GarbageTodaySummary { recorded: boolean; bins: number; time: string; worker: string; monthDays: number; monthBins: number }
+export interface GarbageTodaySummary { recorded: boolean; bins: number; plastic: boolean; glass: boolean; time: string; worker: string; monthDays: number; monthBins: number }
 
 export function garbageToday(monthData: unknown, day: number): GarbageTodaySummary {
     const month = normalizeGarbageMonth(monthData);
@@ -66,7 +66,8 @@ export function garbageToday(monthData: unknown, day: number): GarbageTodaySumma
         monthBins += garbageBins(value.types);
     }
     const worker = isGarbageWorker(row?.worker) ? row.worker : '';
-    return { recorded: isRecorded(row), bins: garbageBins(row?.types), time: typeof row?.time === 'string' ? row.time : '', worker, monthDays, monthBins };
+    const has = (type: 'plastic' | 'glass') => (Number.parseInt(String(row?.types?.[type] ?? ''), 10) || 0) > 0;
+    return { recorded: isRecorded(row), bins: garbageBins(row?.types), plastic: has('plastic'), glass: has('glass'), time: typeof row?.time === 'string' ? row.time : '', worker, monthDays, monthBins };
 }
 
 export interface StockItemLike { id: number | string; name?: string; quantity: number; unit?: string | null; price_unit?: number | null; is_internal?: boolean | null; min_quantity?: number | null }
@@ -188,12 +189,26 @@ function renderAttendance(data: Loadable<AttendanceTodayRow[]>, canEdit: boolean
     return card('attendance', 'Табель сьогодні', 'schedule', body, go('tabel', 'Повний табель', 'chevron_right', 'text', 'today'));
 }
 
+/** Що вивезли за день: «4 баки, пластик і скло» / «Пластик». */
+export function garbageWhat(g: Pick<GarbageTodaySummary, 'bins' | 'plastic' | 'glass'>): string {
+    const parts: string[] = [];
+    if (g.bins > 0) parts.push(`<strong>${g.bins}</strong> ${plural(g.bins, 'бак', 'баки', 'баків')}`);
+    if (g.plastic) parts.push('пластик');
+    if (g.glass) parts.push('скло');
+    if (!parts.length) return 'Вивіз записано';
+    const text = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} і ${parts[parts.length - 1]}` : parts[0];
+    return text.charAt(0) === '<' ? text : text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+const typePick = (name: 'plastic' | 'glass', label: string, checked: boolean) =>
+    `<label class="home-pick md-state-layer"><input type="checkbox" name="${name}" value="1"${checked ? ' checked' : ''}>${icon('check', 'home-pick-icon')}<span>${label}</span></label>`;
+
 function renderGarbage(data: Loadable<GarbageTodaySummary>, monthName: string, canEdit: boolean, lastWorker = ''): string {
     if (data.state !== 'ok') return card('garbage', 'Вивіз сміття', 'delete', data.state === 'loading' ? skeleton : failed);
     const g = data.value;
     const workerName = isGarbageWorker(g.worker) ? GARBAGE_WORKERS[g.worker] : '';
     const status = g.recorded
-        ? `<p class="home-status is-ok">${icon('check_circle')}<span><strong>${g.bins}</strong> ${plural(g.bins, 'бак', 'баки', 'баків')}${g.time ? ` о <time>${escapeHtml(g.time)}</time>` : ''}${workerName ? `, приймав ${escapeHtml(workerName)}` : ''}</span></p>`
+        ? `<p class="home-status is-ok">${icon('check_circle')}<span>${garbageWhat(g)}${g.time ? ` о <time>${escapeHtml(g.time)}</time>` : ''}${workerName ? `, приймав ${escapeHtml(workerName)}` : ''}</span></p>`
         : `<p class="home-status is-warn">${icon('pending')}<span>Сьогодні ще не записано</span></p>`;
     const month = `<p class="home-muted">За ${monthName}: ${g.monthDays} ${plural(g.monthDays, 'день', 'дні', 'днів')}, ${g.monthBins} ${plural(g.monthBins, 'бак', 'баки', 'баків')}</p>`;
     const selectedWorker = g.worker || (isGarbageWorker(lastWorker) ? lastWorker : '');
@@ -201,9 +216,10 @@ function renderGarbage(data: Loadable<GarbageTodaySummary>, monthName: string, c
         `<label class="home-pick md-state-layer"><input type="radio" name="worker" value="${value}"${value === selectedWorker ? ' checked' : ''}>${icon('check', 'home-pick-icon')}<span>${escapeHtml(label)}</span></label>`).join('');
     const form = canEdit ? `<form id="home-garbage-form" class="home-garbage-form" data-dashboard-garbage${g.recorded ? ' hidden' : ''} novalidate>
         <div class="home-garbage-fields">
-            <label class="home-field">Кількість баків<input name="bins" type="number" inputmode="numeric" min="0" max="999" step="1" ${g.recorded ? `value="${g.bins}"` : ''} required></label>
+            <label class="home-field">Кількість баків<input name="bins" type="number" inputmode="numeric" min="0" max="999" step="1" placeholder="0" ${g.recorded && g.bins ? `value="${g.bins}"` : ''}></label>
             <label class="home-field">Час вивозу<input name="time" type="text" inputmode="numeric" autocomplete="off" maxlength="5" placeholder="зараз" data-time-mask value="${escapeHtml(g.time)}"></label>
         </div>
+        <fieldset class="home-picks"><legend>Окремо вивезли</legend><div class="home-picks-row">${typePick('plastic', 'Пластик', g.plastic)}${typePick('glass', 'Скло', g.glass)}</div></fieldset>
         <fieldset class="home-picks"><legend>Хто приймав</legend><div class="home-picks-row">${picks}</div></fieldset>
         <div class="home-inline">
             <button class="home-btn home-btn--tonal md-state-layer" type="submit">${icon('check')}<span>Зберегти</span></button>

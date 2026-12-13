@@ -581,12 +581,19 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
     if (pending) return;
     const values = new FormData(form);
     const binsText = String(values.get("bins") ?? "").trim();
-    const bins = Number(binsText);
+    const bins = binsText ? Number(binsText) : 0;
+    const plastic = values.has("plastic");
+    const glass = values.has("glass");
     const timeText = String(values.get("time") ?? "").trim();
     const workerValue = String(values.get("worker") ?? "");
     const worker = isGarbageWorker(workerValue) ? workerValue : "";
-    if (!binsText || !Number.isInteger(bins) || bins < 0 || bins > 999) {
+    if (!Number.isInteger(bins) || bins < 0 || bins > 999) {
       setMessage("garbage", "Вкажіть кількість баків — ціле число від 0 до 999.", true);
+      form.querySelector('input[name="bins"]')?.focus();
+      return;
+    }
+    if (bins === 0 && !plastic && !glass) {
+      setMessage("garbage", "Вкажіть кількість баків або позначте пластик чи скло.", true);
       form.querySelector('input[name="bins"]')?.focus();
       return;
     }
@@ -604,7 +611,9 @@ function bindDashboardActions({ container, client, now, getItems, getGarbageMont
         p_day: twoDigits(date.getDate()),
         p_bins: bins,
         p_time: time,
-        p_worker: worker
+        p_worker: worker,
+        p_plastic: plastic,
+        p_glass: glass
       });
       if (!current()) return;
       if (ok !== true) throw new Error("Не вдалося зберегти запис про вивіз сміття.");
